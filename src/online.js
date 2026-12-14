@@ -81,7 +81,7 @@
   }
   async function deliver(reply,mine) {
     if(mine!==generation) return;
-    handlers.onStatus(true,reply.peer);
+    handlers.onStatus(true,reply.peer,reply.seats);
     if(!reply.unchanged){
       current=reply;
       await handlers.onPacket(reply);
@@ -130,9 +130,9 @@
       await deliver(await request({op:'create',config}),mine);
     });
   }
-  function join() {
+  function join(seat) {
     return enqueue(async mine=>{
-      const reply=await request({op:'join',invite:directOptions?.invite||invite,id:current.id});
+      const reply=await request({op:'join',invite:directOptions?.invite||invite,id:current.id,seat});
       remember();await deliver(reply,mine);
     });
   }
@@ -155,8 +155,8 @@
       }
     });
   }
-  async function replaceGuest() {
-    await send('replace');
+  async function replaceGuest(seat) {
+    await send('replace',{seat});
     return current.url;
   }
   document.addEventListener('visibilitychange',()=>{

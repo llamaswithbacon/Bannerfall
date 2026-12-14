@@ -36,17 +36,22 @@ test('the valley is mirrored, both bridges are passable and sites are reachable'
   checkNoChange(w,{type:'select',id:1});
 });
 
-test('only a commander at home may spend gold, and both new riders have independent turns',()=>{
+test('an empty town can hire a commander and both new riders have independent turns',()=>{
   for(const side of [0,1]){
     const w=W.create({first:side}),h=active(w);
-    checkNoChange(w,{type:'town',plan:W.visit(w).plan,hires:[side+2]});
+    const remote=structuredClone(w);
+    assert.ok(shop(remote,[side+2]));
+    assert.equal(remote.players[side].gold,1300);
+    assert.equal(party(remote).length,2);
+    assert.deepEqual(active(remote),h);
     const events=travel(w,homes[side]);
     assert.equal(events.at(-1).type,'visit');
     assert.equal(h.moves,2);
     for(const ids of [[side+2,side+2],[3-side],[side],[side+6],['2']])checkNoChange(w,{type:'town',plan:W.visit(w).plan,hires:ids});
     assert.equal(shop(w,[side+2,side+4]).filter(e=>e.type==='hire').length,2);
     assert.equal(w.players[side].gold,0);
-    assert.equal(w.players[side].builtToday,false);
+    assert.equal(W.town(w,side,homes[side]).builtToday,false);
+    assert.equal('builtToday' in w.players[side],false);
     assert.equal(W.offers(w).filter(c=>!c.unavailable).length,0);
     assert.equal(party(w).length,3);
     for(const rider of party(w).slice(1))assert.ok(W.nextTo(h,rider));
@@ -72,8 +77,10 @@ test('building, purchasing troops and hiring a commander draw from one shared to
   checkNoChange(w,{type:'town',plan,hires:[2,4]});
   assert.ok(shop(w,[2],plan));
   assert.equal(p.gold,2400-cat[3].build-2*cat[3].price-1100);
-  assert.equal(p.stock[3],D.units[0][3].count-2);
-  assert.equal(p.builtToday,true);
+  const keep=W.town(w,0,homes[0]);
+  assert.equal(keep.stock[3],D.units[0][3].count-2);
+  assert.equal(keep.builtToday,true);assert.equal(keep.built[3],true);
+  for(const k of ['stock','built','expanded','builtToday','garrison'])assert.equal(k in p,false);
   const other=W.visit(w).plan;
   other.expanded[0]=true;
   assert.equal(shop(w,[],other),null);
@@ -87,7 +94,7 @@ test('building, purchasing troops and hiring a commander draw from one shared to
   assert.ok(shop(w,[],scoutVisit.plan));
   assert.equal(active(w).troops[3],1);
   assert.equal(byId(w,0).troops[3],2);
-  assert.equal(p.stock[3],D.units[0][3].count-3);
+  assert.equal(keep.stock[3],D.units[0][3].count-3);
 });
 
 test('army transfers conserve every troop type, enforce adjacency and require two living armies',()=>{
@@ -114,7 +121,12 @@ test('income is paid once per dawn, chests only once and windmills once per week
   end(w);assert.equal(p.gold,money);
   end(w);assert.equal(p.gold,money+750);
   const chest=tile(5,4);
-  assert.ok(travel(w,chest).some(e=>e.type==='treasure'));
+  assert.ok(travel(w,chest).some(e=>e.kind==='monster'));
+  assert.equal(p.gold,money+750);
+  const guard=W.battle(w);
+  while(guard.winner===null)assert.ok(R.act(guard,AI.choose(guard)));
+  assert.equal(guard.winner,0);
+  assert.ok(W.settle(w,guard));assert.ok(W.leaveBattle(w));
   assert.equal(p.gold,money+1300);
   assert.equal(W.siteAt(w,chest),undefined);
   const mill=tile(7,12);
@@ -126,20 +138,25 @@ test('income is paid once per dawn, chests only once and windmills once per week
 });
 
 test('an expansion grows next week’s troop stock without retroactive recruits',()=>{
-  const w=W.create(),p=w.players[0];
+  const w=W.create(),p=W.town(w,0,homes[0]),rival=W.town(w,1,homes[1]);
   travel(w,homes[0]);
   const plan=W.visit(w).plan;
   plan.expanded[0]=true;
-  const stock=p.stock.slice();
+  const stock=p.stock.slice(),other=rival.stock.slice();
   shop(w,[],plan);
+  assert.equal(rival.expanded[0],false);
   for(let i=0;i<6;i++)day(w);
   assert.deepEqual(stock,p.stock);assert.equal(w.day,7);
   assert.ok(day(w).some(e=>e.type==='dawn'&&e.growth));
   assert.equal(p.stock[0],stock[0]+27);
   assert.equal(p.stock[1],stock[1]+14);
+  // The rival's unexpanded keep grows at the ordinary rate only.
+  const E=globalThis.BannerTown.economy;
+  assert.deepEqual(rival.stock,other.map((n,i)=>n+E.weeklyGrowth(W.catalogs[1],i,false)));
+  assert.ok(E.weeklyGrowth(W.catalogs[0],0,false)<27);
 });
 
-test('a defeated commander is removed once and the other commander keeps playing',()=>{
+test('a duel won on an enemy gate takes the town at once, but its owner rides on until the last commander falls',()=>{
   const w=W.create(),h=active(w);
   travel(w,homes[0]);shop(w,[2]);
   const attacker=byId(w,1);
@@ -157,23 +174,52 @@ test('a defeated commander is removed once and the other commander keeps playing
   assert.equal(W.settle(w,fight),false);
   assert.equal(w.winner,null);
   assert.equal(party(w,0).length,1);assert.equal(active(w,0).id,2);
-  assert.equal(attacker.mana,10);
   assert.equal(attacker.pos,homes[0]);
+  // Entering the captured keep is an ordinary town visit and refills mana.
+  assert.equal(attacker.mana,W.capacity(attacker));
+  assert.equal(W.siteAt(w,homes[0]).owner,1);
+  assert.deepEqual(W.towns(w,0),[]);
+  assert.equal(w.players[0].defeated,false);
   assert.equal(W.validSave(w),true);
   assert.ok(W.leaveBattle(w));
   end(w);
-  assert.equal(w.winner,null);
+  assert.equal(w.side,0);assert.equal(w.winner,null);
+  checkNoChange(w,{type:'town',pos:homes[0],plan:W.visit(w,1,homes[0]).plan});
+  checkNoChange(w,{type:'town',plan:W.visit(w,1,homes[0]).plan});
+  const scout=byId(w,2);scout.troops=[1,0,0,0,0,0];scout.mana=0;
   end(w);
-  assert.equal(w.winner,1);assert.equal(w.reason,'siege');
+  assert.equal(w.winner,null);assert.equal(w.players[0].defeated,false);
+  assert.ok(W.nextTo(attacker,scout,w));
+  assert.equal(travel(w,scout.pos).at(-1).kind,'duel');
+  const last=W.battle(w);
+  while(last.winner===null)assert.ok(R.act(last,AI.choose(last)));
+  assert.equal(last.winner,1);
+  W.settle(w,last);
+  assert.equal(w.winner,1);assert.equal(w.reason,'conquest');
+  assert.equal(w.players[0].defeated,true);
+  assert.equal(W.validSave(w),true);
 });
 
-test('slaying the last commander ends the match, while a draw has no extra day',()=>{
+test('slaying the last commander leaves a town holder alive until that town falls, while a draw has no extra day',()=>{
   const w=W.create();
   const target=byId(w,1);target.pos=tile(7,8);target.troops=[1,0,0,0,0,0];
   travel(w,target.pos);const fight=W.battle(w);
   R.act(fight,{type:'cast',spell:'bolt',target:6});
   W.settle(w,fight);
-  assert.equal(w.winner,0);assert.equal(w.reason,'duel');
+  assert.equal(w.winner,null);assert.equal(w.players[1].defeated,false);
+  assert.deepEqual(party(w,1),[]);assert.equal(w.players[1].selected,null);
+  assert.equal(W.validSave(structuredClone(w)),true);
+  assert.ok(W.leaveBattle(w));
+  end(w);assert.equal(w.side,1);
+  // Without a hero the ruler may still hire from the keep, but here it waits.
+  assert.ok(W.offers(w,1).some(o=>!o.unavailable));
+  checkNoChange(w,{type:'travel',to:homes[0]});
+  end(w);assert.equal(w.side,0);
+  const h=active(w);h.pos=tile(20,8);
+  const events=travel(w,homes[1]);
+  assert.ok(events.some(e=>e.type==='capture'&&e.previous===1&&e.side===0));
+  assert.ok(events.some(e=>e.type==='fallen'&&e.side===1));
+  assert.equal(w.winner,0);assert.equal(w.reason,'conquest');
   assert.equal(W.leaveBattle(w),false);
   assert.equal(W.validSave(w),true);
   assert.equal(end(w),null);
@@ -213,7 +259,8 @@ test('computer skirmishes finish legally after serialization on every field and 
       }
       assert.equal(new Set(w.heroes.map(u=>u.pos)).size,w.heroes.length);
       assert.ok(W.validSave(w));
-      assert.ok(w.players.every(p=>p.gold>=0&&p.stock.every(n=>n>=0)));
+      assert.ok(w.players.every(p=>p.gold>=0&&!('stock' in p)));
+      assert.ok(w.sites.every(v=>v.kind!=='town'||v.stock.every(n=>Number.isInteger(n)&&n>=0)));
     }
     assert.ok(w.day<=42);
   }

@@ -60,127 +60,377 @@
     spent:false,visited:[0,0]
   })));
   const siteAt=(w,t)=>w.sites.find(v=>v.pos===t&&!v.spent);
+  const guardType=site=>site?.guard?.findIndex(n=>n>0)??-1;
+  function guardName(site){
+    const slot=guardType(site);
+    return slot<0?'':D.monsters[slot].name;
+  }
+  // A pack belongs to a landmark, never to a moving player. The six
+  // counts are saved, so losses persist even after a failed assault.
+  function placeGuards(w){
+    w.wilds=1;
+    const map=board(w),small=map.players===2;
+    const chestTypes={vale:[3,0],crossroads:[1,3],frostlake:[3,2],cinders:[1,5],eightrealms:[3,1,4,2]};
+    const mineTypes={crossroads:[0,4],frostlake:[2,3],cinders:[5,0],eightrealms:[4,0,5,2]};
+    function guard(v,slot,strong){
+      if(!v||v.spent||v.owner!=null||heroAt(w,v.pos))return;
+      const pack=zeros();
+      pack[slot]=strong?D.monsters[slot].count:[2,5,2,4,3,1][slot];
+      v.guard=pack;
+    }
+    for(const side of seats(map.players)){
+      const sites=w.sites.filter(v=>v.homeSide===side);
+      const chests=sites.filter(v=>v.kind==='chest'),mines=sites.filter(v=>v.kind==='mine');
+      const chest=chestTypes[map.id],mine=mineTypes[map.id];
+      if(small)guard(chests[0],chest[0],false);
+      guard(chests[2],chest[small?1:side%chest.length],false);
+      if(chests.length>4)guard(chests[4],chest[(side+1)%chest.length],false);
+      if(!small)for(let i=1;i<mines.length;i++){
+        guard(mines[i],mine[(side+i-1)%mine.length],true);
+      }
+    }
+  }
 
-  // Identifiers are stable for saves and network messages. Each successive
-  // pair is a new specialization for Dawnspire and the Hollow Court.
-  const commanders = [
-    ['Lady Elara','elara','High Marshal'],['Lord Vael','vael','Dread Sovereign'],
-    ['Sir Garran','garran','Pathfinder'],['Lady Vesper','vesper','Pathfinder'],
-    ['Nerys','nerys','Spellweaver'],['Malrec','malrec','Spellweaver']
-  ].map(([name,key,title],id)=>{
-    const kind=Math.floor(id/2), side=id%2;
-    const troops=kind===1 ? (side?[7,0,3,0,0,0]:[5,0,2,0,0,0]) :
-      (side?[0,5,0,0,3,0]:[0,4,0,0,2,0]);
-    return {
-      id,side,name,key,title,portrait:`assets/portraits/${key}.webp`,troops,
-      speed:MOVES+(kind===1?2:0),mana:D.maxMana+(kind===2?5:0),
-      cost:kind===1?1100:1300,
-      retinue:troops.map((n,i)=>n?`${n} ${D.units[side][i].name}`:'').filter(Boolean).join(' · '),
-      description:kind===1?'Travels two extra steps each day.':kind===2?'Starts with a larger pool of 20 mana.':'Leads the starting army.'
-    };
+  const vale={id:'vale',name:'The Shattered Vale',players:2,cols:COLS,rows:ROWS,biome:'verdant',
+    description:'A duel across twin bridges.',homes,tiles,passable,neighbors,sites:landmarks,
+    starts:[tile(6,8),tile(18,8)]};
+  const realms=root.BannerRealms||(typeof require==='function'?require('./realms.js'):null);
+  const maps=[vale,...realms.catalog];
+  const mapFor=id=>maps.some(m=>m.id===id)&&id!=='vale'?realms.get(id):vale;
+  const board=w=>mapFor(w.config.realm);
+  const faction=side=>side%2;
+  const limit=w=>w.players.length===2?turnLimit:w.players.length===4?70:112;
+  const seats=n=>Array.from({length:n},(_,i)=>i);
+  const zeros=()=>Array(6).fill(0);
+  const living=w=>seats(w.players.length).filter(i=>!w.players[i].defeated);
+  const isHuman=(w,side)=>w.config.humans.includes(side);
+  // Territorial ownership is separate from a town's culture and original
+  // starting position. Armies and treasuries belong to a banner. Construction,
+  // recruits, guard losses and reserves stay at a specific place after capture.
+  const towns=(w,side=w.side)=>w.sites.filter(s=>s.kind==='town'&&!s.spent&&s.owner===side);
+  function town(w,side=w.side,pos) {
+    if(pos!==undefined) {
+      const t=siteAt(w,pos);
+      return t?.kind==='town'&&t.owner===side?t:undefined;
+    }
+    const owned=towns(w,side);
+    const at=active(w,side)?.pos;
+    return owned.find(t=>t.pos===at)||owned.find(t=>t.homeSide===side)||owned[0];
+  }
+  const home=(w,side=w.side)=>town(w,side)?.pos;
+  const visitor=(w,side=w.side,pos)=>{
+    const t=town(w,side,pos);
+    const h=t&&heroAt(w,t.pos);
+    return h?.side===side?h:null;
+  };
+
+  // The first six ranks are the local tradition and the other six the
+  // opposite tradition. Use the owning banner's order on heroes, the
+  // founding court's order inside a town. A single-tradition army still
+  // fits the original six-count save format.
+  const unit=(side,rank)=>({side:faction(side),faction:faction(side)^(rank>=6?1:0),slot:rank%6});
+  const pack=(a,b)=>b.some(Boolean)?a.concat(b):a.slice();
+  const native=a=>a.slice(0,6);
+  const foreign=a=>a.length===12?a.slice(6):zeros();
+  const orient=(a,from,to)=>faction(from)===faction(to)?a.slice():pack(foreign(a),native(a));
+  const pair=(a,b,combine)=>Array.from({length:Math.max(a.length,b.length)},(_,i)=>combine(a[i]??0,b[i]??0));
+  const sum=(a,b)=>pair(a,b,(n,m)=>n+m);
+  const subtract=(a,b)=>pair(a,b,(n,m)=>n-m);
+  const validCounts=(a,cap=999)=>Array.isArray(a)&&(a.length===6||a.length===12)&&
+    Array.from(a).every(n=>Number.isInteger(n)&&n>=0&&n<=cap);
+  const types=a=>a.filter(Boolean).length;
+  const company=a=>validCounts(a)&&types(a)>0&&types(a)<=6;
+  function ranks(troops) {
+    if(troops.length===6)return [0,1,2,3,4,5];
+    const ids=troops.map((_,i)=>i);
+    return ids.filter(i=>troops[i]).concat(ids.filter(i=>!troops[i])).slice(0,6);
+  }
+  const distance=(w,a,b)=>{
+    const cols=board(w).cols;
+    return Math.max(Math.abs(a%cols-b%cols),Math.abs(Math.floor(a/cols)-Math.floor(b/cols)));
+  };
+
+  // Each banner has its own court and officers. The two troop traditions
+  // share the same economy and battlefield ranks across all eight banners.
+  const houses=[
+    ['Dawnspire','#67c8ff','Lady Elara','Sir Garran','Nerys'],
+    ['Hollow Court','#d3a1ff','Lord Vael','Lady Vesper','Malrec'],
+    ['Briarwatch','#7dec8d','Dame Rowan','Sir Merek','Ivara'],
+    ['Ember Crown','#ff806e','Lord Varric','Lady Cindra','Orren'],
+    ['Goldhaven','#ffcc56','Queen Sola','Sir Tobin','Liora'],
+    ['Mistveil','#62ebe0','Lord Thalen','Lady Syra','Amon'],
+    ['Roseguard','#ff95c1','Dame Amara','Sir Lucan','Fenra'],
+    ['Iron March','#e7e7e2','Duke Corven','Lady Nera','Veyr']
+  ];
+  const banner=side=>banners[side];
+  // Preserve the first six IDs so existing saves keep their original leaders.
+  const officerId=(side,kind)=>side<2?kind*2+side:side*3+kind;
+  const commanders=[];
+  const banners=houses.map(([name,color,...names],side)=>{
+    const f=faction(side);
+    for(const [kind,person] of names.entries()){
+      const id=officerId(side,kind),key=['elara','vael','garran','vesper','nerys','malrec'][2*kind+f];
+      const title=kind===1?'Pathfinder':kind===2?'Spellweaver':f?'Dread Sovereign':'High Marshal';
+      const troops=kind===1 ? (f?[7,0,3,0,0,0]:[5,0,2,0,0,0]) :
+        (f?[0,5,0,0,3,0]:[0,4,0,0,2,0]);
+      commanders[id]={
+        id,side,kind,name:person,key,title,portrait:`assets/portraits/${side<2?key:'officer-'+id}.webp`,troops,
+        speed:MOVES+(kind===1?2:0),mana:D.maxMana+(kind===2?5:0),
+        cost:kind===0?1000:kind===1?1100:1300,
+        retinue:troops.map((n,i)=>n?`${n} ${D.units[f][i].name}`:'').filter(Boolean).join(' · '),
+        description:kind===1?'Travels two extra steps each day.':kind===2?'Starts with a larger pool of 20 mana.':'Leads the starting army.'
+      };
+    }
+    return {name,color,hero:names[0],portrait:commanders[officerId(side,0)].portrait};
   });
-  const leader=h=>commanders[h.id];
+  // Every free city supplies two local officers, even if its founding
+  // court has no seat in this match. IDs depend on the town, never the owner.
+  const frontierNames=[
+    'Ysabel','Aren','Bram','Tamsin','Osric','Mira','Darien','Edda',
+    'Kestrin','Florian','Sable','Cael','Dorin','Linnet','Reika','Nadir',
+    'Torben','Nyala','Keira','Galven','Alva','Bryn','Hakon','Vela',
+    'Sorrel','Jovan','Ren','Aster','Wulfric','Selene','Asha','Idris'
+  ];
+  for(const [i,name] of frontierNames.entries()){
+    const model=commanders[i%2===0?2:5],id=24+i;
+    commanders.push({...model,id,side:null,name,portrait:'assets/portraits/officer-'+id+'.webp',
+      title:i%2===0?'March warden':'Court mage'});
+  }
+  // If the local officers have all fallen or ride for another banner, a
+  // ruler with no field army may still appoint a captain of the town watch.
+  for(const side of seats(8)){
+    const f=faction(side),id=56+side;
+    commanders.push({...commanders[officerId(side,1)],id,side,kind:3,cost:1000,
+      name:'Watch captain',title:'Town militia',speed:MOVES,portrait:'assets/units/'+D.units[f][0].key+'.webp',
+      troops:[6,0,0,0,0,0],description:'Leads a new army when the hall has no other officers.'});
+  }
+  function leader(h){
+    const c=commanders[h.id];
+    if(c.side!==null)return c;
+    const template=commanders[officerId(faction(h.court),c.kind)];
+    return {...c,key:template.key};
+  }
   const party=(w,side=w.side)=>w.heroes.filter(h=>h.side===side);
   const byId=(w,id)=>w.heroes.find(h=>h.id===id);
   const active=(w,side=w.side)=>byId(w,w.players[side].selected)||party(w,side)[0];
   const capacity=h=>leader(h).mana+h.relics*4;
   const heroAt=(w,t)=>w.heroes.find(h=>h.pos===t);
-  const income=(w,side)=>BASE_GOLD+w.sites.filter(v=>v.kind==='mine'&&v.owner===side).length*MINE_GOLD;
-  const onSiege=(w,side)=>party(w,side).some(h=>h.pos===homes[1-side]);
+  const income=(w,side)=>BASE_GOLD*towns(w,side).length+
+    w.sites.filter(v=>v.kind==='mine'&&v.owner===side&&!v.spent).length*MINE_GOLD;
   const free=w=>!!w&&w.winner===null&&!w.encounter;
-  const nextTo=(a,b)=>neighbors[a.pos]?.includes(b.pos);
+  const nextTo=(a,b,w)=>(w?board(w):vale).neighbors[a.pos]?.includes(b.pos);
   const turnLimit=42;
   function note(w,side,text) {
     w.history.push({day:w.day,side,text});
     if(w.history.length>100) w.history.shift();
   }
-  function hire(id,pos,troops) {
+  function hire(id,pos,troops,side=commanders[id].side,court=side) {
     const info=commanders[id];
-    return {id,side:info.side,pos,troops:troops||info.troops.slice(),moves:info.speed,
-      mana:info.mana,relics:0,shopDay:0,resting:false};
+    return {id,side,court,pos,troops:troops.slice(),moves:info.speed,
+      mana:info.mana,relics:0,shopDay:0,shopTown:null,resting:false};
   }
-  function create(cfg={}) {
-    const config=R.create(cfg).config;
-    delete config.armies;delete config.town;
-    config.world=true;
-    const heroes=[],players=[];
-    for(const side of [0,1]){
-      const plan=E.newState();
-      const stock=D.units[side].map(d=>d.count);
-      for(let i=0;i<3;i++){
-        plan.built[i]=true;
-        plan.troops[i]=Math.ceil(stock[i]/2);
-        stock[i]-=plan.troops[i];
-      }
-      players.push({selected:side,gold:2400,stock,built:plan.built,expanded:plan.expanded,builtToday:false,
-        enlisted:[side]});
-      heroes.push(hire(side,tile(side?18:6,8),plan.troops));
+  // A seat number identifies a banner throughout a match. Human seats may
+  // be interleaved with computers, including in a pass-and-play game.
+  function configure(cfg={}) {
+    const config=R.create(cfg).config, map=mapFor(cfg.realm);
+    delete config.armies;delete config.town;delete config.factions;
+    const all=seats(map.players),valid=id=>all.includes(id);
+    config.world=true;config.realm=map.id;
+    config.human=valid(cfg.human)?cfg.human:0;
+    config.first=valid(cfg.first)?cfg.first:0;
+    const selected=Array.isArray(cfg.humans)?cfg.humans.filter(valid):all;
+    config.humans=config.mode==='solo'?[config.human]:[...new Set([config.human,...selected])];
+    return config;
+  }
+  function equipTown(t,number,old) {
+    const independent=t.homeSide===null;
+    const house=t.house??t.homeSide;
+    const f=faction(house),plan=E.newState();
+    const level=t.level||0;
+    const stock=D.units[f].map(d=>d.count);
+    const slots=independent?2+(level===2?1:0):3;
+    for(let i=0;i<slots;i++){
+      plan.built[i]=true;
+      plan.expanded[i]=independent&&i<level;
+      if(!independent)stock[i]-=Math.ceil(stock[i]/2);
     }
-    return {version:2,config,day:1,side:config.first,actions:0,heroes,players,
-      sites:landmarks.map(v=>({...v,visited:[0,0]})),encounter:null,winner:null,reason:'',history:[]};
+    const officers=independent?[24+2*number,25+2*number]:[officerId(house,1),officerId(house,2)];
+    Object.assign(t,{house,name:t.name||banner(house).name,officers,
+      built:old?.built||plan.built,expanded:old?.expanded||plan.expanded,
+      stock:old?.stock||stock,builtToday:old?.builtToday??false,garrison:old?.garrison||zeros()});
+    if(independent&&t.guarded&&t.owner===null){
+      const slot=(house*3+number+level)%6;
+      const n=D.monsters[slot].count;
+      t.guard=zeros();t.guard[slot]=level>=2?n:Math.ceil(n*.72);
+    }
   }
-  function visit(w,side=w.side) {
-    const h=active(w,side),p=w.players[side];
-    const plan={built:p.built.slice(),expanded:p.expanded.slice(),troops:h.troops.slice()};
-    return {plan,day:w.day,stock:p.stock.slice(),gold:p.gold,builtToday:p.builtToday};
+  const newSite=(v,count)=>({...v,spent:false,visited:Array(count).fill(0)});
+  function create(cfg={}) {
+    const config=configure(cfg),map=mapFor(config.realm);
+    const heroes=[],players=[];
+    for(const side of seats(map.players)){
+      const id=officerId(side,0);
+      const troops=D.units[faction(side)].map((d,i)=>i<3?Math.ceil(d.count/2):0);
+      players.push({selected:id,gold:2400,enlisted:[id],retreated:[],defeated:false});
+      heroes.push(hire(id,map.starts[side],troops));
+    }
+    const w={version:2,domains:1,config,day:1,side:config.first,actions:0,heroes,players,
+      sites:map.sites.map(v=>newSite(v,map.players)),encounter:null,winner:null,reason:'',history:[]};
+    let number=0;
+    for(const site of w.sites)if(site.kind==='town')equipTown(site,site.homeSide===null?number++:0);
+    placeGuards(w);
+    return w;
   }
-  function rallyPoints(w,side) {
-    const home=homes[side];
-    // Leave the gate clear and put two new riders on opposite flanks.
-    const priority=t=>Math.abs(col(t)-col(home))*4+row(t)+(side?-1:1)*(col(t)-col(home))*.3;
-    return neighbors[home].filter(t=>!heroAt(w,t)&&!siteAt(w,t)).sort((a,b)=>priority(b)-priority(a));
+  function visit(w,side=w.side,pos) {
+    const t=town(w,side,pos);
+    if(!t)return null;
+    const h=visitor(w,side,t.pos);
+    const troops=sum(native(t.garrison),h?native(orient(h.troops,side,t.house)):zeros());
+    const plan={built:t.built.slice(),expanded:t.expanded.slice(),troops};
+    return {plan,day:w.day,stock:t.stock.slice(),gold:w.players[side].gold,builtToday:t.builtToday};
   }
-  function offers(w,side=w.side) {
-    return commanders.filter(c=>c.side===side && c.id>1).map(c=>({
-      id:c.id,name:c.name,title:c.title,portrait:c.portrait,description:c.description,retinue:c.retinue,cost:c.cost,
-      unavailable:byId(w,c.id)?'Already in the field':w.players[side].enlisted.includes(c.id)?'Fallen in battle':
-        !rallyPoints(w,side).length?'Clear the town entrance':''
-    }));
+  function garrison(w,side=w.side,pos){
+    const t=town(w,side,pos);
+    if(!t)return null;
+    const h=visitor(w,side,t.pos),army=h&&orient(h.troops,side,t.house);
+    return {slots:E.GARRISON_SLOTS,troops:native(t.garrison),foreign:foreign(t.garrison),
+      visitor:h?{id:h.id,name:leader(h).name,portrait:leader(h).portrait,troops:native(army),foreign:foreign(army)}:null};
+  }
+  function rallyPoints(w,side=w.side,pos) {
+    const map=board(w),gate=town(w,side,pos)?.pos;
+    if(gate==null)return [];
+    const dx=t=>t%map.cols-gate%map.cols;
+    const priority=t=>Math.abs(dx(t))*4+Math.floor(t/map.cols)+(faction(side)?-1:1)*dx(t)*.3;
+    return map.neighbors[gate].filter(t=>!heroAt(w,t)&&!siteAt(w,t)).sort((a,b)=>priority(b)-priority(a));
+  }
+  function retinue(c,t,side){
+    const template=c.side===null?commanders[officerId(faction(t.house),c.kind)]:c;
+    return orient(template.troops,c.kind===3?side:t.house,side);
+  }
+  const describeArmy=(troops,side)=>troops.map((n,i)=>{
+    const u=unit(side,i);
+    return n?`${n} ${D.units[u.faction][u.slot].name}`:'';
+  }).filter(Boolean).join(' · ');
+  function offers(w,side=w.side,pos) {
+    const t=town(w,side,pos);
+    if(!t)return [];
+    const p=w.players[side],waiting=p.retreated,points=rallyPoints(w,side,t.pos);
+    const unavailable=points.length?'':'Clear the town entrance';
+    const result=waiting.map(r=>{
+      const c=commanders[r.id];
+      return {id:c.id,name:c.name,title:'Returning · '+c.title,portrait:c.portrait,cost:c.cost,
+        description:`${r.mana} mana · ${r.relics} relic${r.relics===1?'':'s'} kept`,
+        retinue:describeArmy(r.troops,side),unavailable};
+    });
+    function entry(id,reason){
+      const c=commanders[id];
+      return {id,name:c.name,title:c.title,portrait:c.portrait,description:c.description,
+        retinue:describeArmy(retinue(c,t,side),side),cost:c.cost,unavailable:reason||unavailable};
+    }
+    for(const id of t.officers){
+      if(waiting.some(r=>r.id===id))continue;
+      const field=byId(w,id);
+      const onLeave=w.players.some(other=>other.retreated.some(r=>r.id===id));
+      const reason=field||onLeave?(field?.side===side?'Already in the field':'Serving another banner'):
+        w.players.some(other=>other.enlisted.includes(id))?'Fallen in battle':'';
+      result.push(entry(id,reason));
+    }
+    if(!active(w,side)&&!waiting.length&&points.length&&result.every(o=>o.unavailable)){
+      result.unshift(entry(56+side));
+    }
+    return result;
   }
   function routes(w,h=active(w)) {
-    const stops=new Set([...w.heroes.map(u=>u.pos),...homes,...w.sites.filter(v=>v.kind==='shrine'&&!v.spent).map(v=>v.pos)]);
-    const queue=[h.pos], paths=new Map([[h.pos,[]]]);
+    const map=board(w);
+    if(!h)return new Map();
+    const stops=new Set([...w.heroes.map(u=>u.pos),...w.sites.filter(v=>(v.kind==='town'||v.kind==='shrine'||v.guard)&&!v.spent).map(v=>v.pos)]);
+    const links=map===vale&&h.side===1?west:map.neighbors;
+    // Store one predecessor per tile. A mouse hover only materializes the
+    // route it previews, even on the 5,000+ tile map.
+    const prev=new Int32Array(map.cols*map.rows).fill(-1);
+    const queue=[h.pos];
+    prev[h.pos]=h.pos;
     for(let i=0;i<queue.length;i++){
       const t=queue[i];
       if(t!==h.pos&&stops.has(t)) continue;
-      const around=h.side===0?neighbors[t]:west[t];
-      for(const n of around){
-        if(paths.has(n)) continue;
-        const path=paths.get(t).concat(n);
-        paths.set(n,path);queue.push(n);
+      for(const n of links[t]){
+        if(prev[n]!==-1) continue;
+        prev[n]=t;queue.push(n);
       }
     }
-    return paths;
+    function has(t){return Number.isInteger(t)&&prev[t]>=0;}
+    function get(t){
+      if(!has(t))return;
+      const path=[];
+      while(t!==h.pos){path.push(t);t=prev[t];}
+      return path.reverse();
+    }
+    return {has,get,size:queue.length,keys:()=>queue.values(),*values(){for(const t of queue)yield get(t);},
+      *[Symbol.iterator](){for(const t of queue)yield [t,get(t)];}};
   }
   function orderTo(w,destination,paths=routes(w)) {
     const h=active(w), path=paths.get(destination);
-    if(!path?.length||h.moves===0) return null;
+    if(!h||!path?.length||h.moves===0) return null;
     return {type:'travel',to:path[Math.min(h.moves,path.length)-1]};
   }
 
+  function eliminate(w,side,reason){
+    const p=w.players[side];
+    if(!p||p.defeated)return;
+    p.defeated=true;p.selected=null;p.retreated=[];
+    w.heroes=w.heroes.filter(h=>h.side!==side);
+    // A concession can leave intact towns behind. They remain available
+    // as neutral possessions, retaining buildings and unspent stock.
+    for(const v of w.sites){
+      if(v.owner!==side)continue;
+      if(v.kind==='town')v.garrison=zeros();
+      v.owner=null;
+    }
+    note(w,side,banner(side).name+(reason==='concede'?' has withdrawn.':' has lost its last town and commander.'));
+    const alive=living(w);
+    if(alive.length===1){w.winner=alive[0];w.reason=reason;}
+  }
+  function checkDefeat(w,side,reason,events=[]){
+    if(side==null||w.players[side].defeated||active(w,side)||towns(w,side).length)return;
+    eliminate(w,side,reason);
+    events.push({type:'fallen',side});
+  }
+  function concede(w,side){
+    if(w.winner!==null||w.players[side]?.defeated!==false||w.encounter&&!w.encounter.resolved)return false;
+    eliminate(w,side,'concede');w.actions++;
+    if(w.side===side&&w.winner===null)nextTurn(w);
+    return true;
+  }
   function nextTurn(w) {
-    w.side=1-w.side;
     const events=[];
-    const expired=w.side===w.config.first && w.day===turnLimit;
-    if(w.side===w.config.first && !expired) {
+    let dawn=false;
+    do {
+      w.side=(w.side+1)%w.players.length;
+      if(w.side===w.config.first)dawn=true;
+    }while(w.players[w.side].defeated);
+    const expired=dawn && w.day>=limit(w);
+    if(dawn && !expired) {
       w.day++;
       const growth=(w.day-1)%7===0;
       for(const [side,p] of w.players.entries()) {
+        if(p.defeated)continue;
         p.gold+=income(w,side);
-        p.builtToday=false;
-        if(growth) p.stock=p.stock.map((n,i)=>n+E.weeklyGrowth(catalogs[side],i,p.expanded[i]));
+      }
+      for(const t of w.sites){
+        if(t.kind!=='town'||t.spent)continue;
+        t.builtToday=false;
+        if(growth&&t.owner!==null){
+          const cat=catalogs[faction(t.house)];
+          t.stock=t.stock.map((n,i)=>n+E.weeklyGrowth(cat,i,t.expanded[i]));
+        }
       }
       for(const h of w.heroes) h.mana=Math.min(capacity(h),h.mana+2);
       events.push({type:'dawn',growth});
     }
     for(const h of party(w)) {h.moves=leader(h).speed;h.resting=false;}
-    if(onSiege(w,w.side)) {
-      w.winner=w.side;w.reason='siege';
-      note(w,w.side,D.factions[w.side].name+' secured the enemy town.');
-      events.push({type:'victory',side:w.side});
-    } else if(expired) {
-      w.winner=2;w.reason='draw';events.push({type:'victory',side:2});
-    } else events.push({type:'turn',side:w.side});
+    if(w.winner===null && expired) {w.winner=w.players.length;w.reason='draw';}
+    if(w.winner!==null) events.push({type:'victory',side:w.winner});
+    else events.push({type:'turn',side:w.side});
     return events;
   }
   function dealWithSite(w,h,site,events) {
@@ -200,65 +450,92 @@
       events.push({type:'mill',pos});
       note(w,side,'Rested at a windmill and gained 3 movement.');
     } else if(kind==='town'){
-      if(site.owner===side) {
-        h.mana=capacity(h);
-        events.push({type:'visit',pos,side});
-        note(w,side,'Entered '+D.factions[side].name+' and replenished mana.');
-      } else {
-        events.push({type:'siege',pos});
-        note(w,side,'Occupied '+D.factions[1-side].name+'. Hold it until the next turn to win.');
+      const previous=site.owner;
+      if(previous!==side){
+        site.owner=side;
+        events.push({type:'capture',pos,previous,side});
+        note(w,side,leader(h).name+' claimed '+site.name+(previous===null?'.':' from '+banner(previous).name+'.'));
+        checkDefeat(w,previous,'conquest',events);
       }
+      h.mana=capacity(h);
+      events.push({type:'visit',pos,side});
+      if(previous===side)note(w,side,'Entered '+site.name+' and replenished mana.');
     }
   }
 
   function engage(w,h,kind,pos,opponent) {
-    const ids=[null,null];
-    ids[h.side]=h.id;
-    if(opponent) ids[opponent.side]=opponent.id;
-    w.encounter={kind,side:h.side,pos,from:h.pos,ids,resolved:false};
-    note(w,h.side,leader(h).name+(kind==='duel'?' engaged '+leader(opponent).name+'.':' challenged the shrine guardians.'));
+    const target=siteAt(w,pos),defender=opponent?.side??(kind==='garrison'?target.owner:null);
+    // Keep a stable left/right orientation for the original valley. On the
+    // larger maps the attacker always occupies the left flank.
+    const attack=w.players.length===2?h.side:0;
+    const ids=[null,null],sides=[null,null];
+    ids[attack]=h.id;sides[attack]=h.side;sides[1-attack]=defender;
+    if(opponent)ids[1-attack]=opponent.id;
+    const fortified=target?.kind==='town'&&target.owner===defender&&defender!==null;
+    w.encounter={kind,side:h.side,pos,from:h.pos,ids,sides,attack,fortified,resolved:false};
+    const detail=kind==='monster'?' challenged the '+guardName(target):kind==='duel'?' engaged '+leader(opponent).name:kind==='garrison'?
+      ' attacked the garrison of '+target.name:' challenged the shrine guardians';
+    note(w,h.side,leader(h).name+detail+'.');
     return {type:'engage',kind,side:h.side,pos};
   }
-  function commitTown(w,h,cmd) {
-    const side=h.side,p=w.players[side];
-    if(h.pos!==homes[side]) return null;
-    const before=visit(w);
-    let cost=E.visitCost(before,cmd.plan,catalogs[side]);
-    if(cost===null || cmd.plan.troops.some(n=>n>999)) return null;
+  function commitTown(w,cmd) {
+    const side=w.side,p=w.players[side],t=town(w,side,cmd.pos);
+    if(!t)return null;
+    const h=visitor(w,side,t.pos),before=visit(w,side,t.pos);
+    let cost=E.visitCost(before,cmd.plan,catalogs[faction(t.house)]);
+    if(cost===null||cmd.plan.troops.some(n=>n>999)) return null;
+    const g=garrison(w,side,t.pos);
+    const extra=sum(g.foreign,g.visitor?.foreign||zeros());
+    const reserve=cmd.garrison===undefined?(h?g.troops:cmd.plan.troops):cmd.garrison;
+    const other=cmd.foreignGarrison===undefined?g.foreign:cmd.foreignGarrison;
+    if(!E.validExchange(cmd.plan.troops,reserve,extra,other,{visitor:!!h}))return null;
+    const stationed=pack(reserve,other);
+    const troops=orient(pack(subtract(cmd.plan.troops,reserve),subtract(extra,other)),t.house,side);
+    if(!validCounts(stationed)||h&&!company(troops))return null;
+    const transferred=subtract(stationed,t.garrison).some(Boolean);
     const hires=cmd.hires??[];
-    const points=rallyPoints(w,side);
-    if(!Array.isArray(hires)||hires.length>2||hires.length>points.length||new Set(hires).size!==hires.length) return null;
+    const points=rallyPoints(w,side,t.pos);
+    if(!Array.isArray(hires)||hires.length>points.length||new Set(hires).size!==hires.length)return null;
+    const choices=offers(w,side,t.pos);
     for(const id of hires){
-      const offer=offers(w).find(c=>c.id===id);
-      if(!offer||offer.unavailable) return null;
+      const offer=choices.find(c=>c.id===id);
+      if(!offer||offer.unavailable)return null;
       cost+=offer.cost;
     }
-    if(cost>p.gold) return null;
-    const built=cmd.plan.built.some((v,i)=>v!==p.built[i]||cmd.plan.expanded[i]!==p.expanded[i]);
+    if(cost>p.gold)return null;
+    const built=cmd.plan.built.some((v,i)=>v!==t.built[i]||cmd.plan.expanded[i]!==t.expanded[i]);
     let recruited=0;
     for(let i=0;i<6;i++){
-      const n=cmd.plan.troops[i]-h.troops[i];
-      recruited+=n;p.stock[i]-=n;
+      const n=cmd.plan.troops[i]-before.plan.troops[i];
+      recruited+=n;t.stock[i]-=n;
     }
-    p.builtToday ||= built;
-    p.gold-=cost;h.shopDay=w.day;
-    p.built=cmd.plan.built.slice();p.expanded=cmd.plan.expanded.slice();h.troops=cmd.plan.troops.slice();
-    if(cost) note(w,side,`${leader(h).name} spent ${cost} gold in ${D.factions[side].name}.`);
-    const events=[{type:'town',cost,built,hires:recruited}];
+    t.builtToday ||= built;
+    p.gold-=cost;t.garrison=stationed;
+    if(h){h.shopDay=w.day;h.shopTown=t.pos;h.troops=troops;}
+    t.built=cmd.plan.built.slice();t.expanded=cmd.plan.expanded.slice();
+    if(cost)note(w,side,`Spent ${cost} gold at ${t.name}.`);
+    if(transferred&&h)note(w,side,leader(h).name+' reorganized the garrison at '+t.name+'.');
+    const events=[{type:'town',pos:t.pos,cost,built,hires:recruited,transferred}];
     for(const [i,id] of hires.entries()){
-      const hero=hire(id,points[i]);
-      w.heroes.push(hero);p.enlisted.push(id);
+      const saved=p.retreated.find(r=>r.id===id);
+      const hero=hire(id,points[i],saved?.troops||retinue(commanders[id],t,side),side,saved?.court??t.house);
+      if(saved){
+        hero.mana=saved.mana;hero.relics=saved.relics;
+        p.retreated=p.retreated.filter(r=>r!==saved);
+      }else if(!p.enlisted.includes(id))p.enlisted.push(id);
+      w.heroes.push(hero);p.selected??=id;
       events.push({type:'hire',id,pos:hero.pos});
-      note(w,side,leader(hero).name+' joined the army.');
+      note(w,side,leader(hero).name+' joined the army at '+t.name+'.');
     }
     return events;
   }
   function exchange(w,h,cmd) {
     const other=byId(w,cmd.id),troops=cmd.troops;
-    if(!other||other.side!==h.side||!nextTo(h,other)||!Array.isArray(troops)||troops.length!==6) return null;
-    const rest=h.troops.map((n,i)=>n+other.troops[i]-troops[i]);
-    if(!R.validArmies([troops,rest])) return null;
-    h.troops=troops.slice();other.troops=rest;
+    if(!other||other.side!==h.side||!nextTo(h,other,w)||!company(troops))return null;
+    const rest=subtract(sum(h.troops,other.troops),troops);
+    if(!company(rest))return null;
+    h.troops=pack(native(troops),foreign(troops));
+    other.troops=pack(native(rest),foreign(rest));
     note(w,h.side,leader(h).name+' exchanged troops with '+leader(other).name+'.');
     return [{type:'exchange',id:cmd.id}];
   }
@@ -266,6 +543,7 @@
     if(!free(w)||!cmd||typeof cmd!=='object') return null;
     const side=w.side,h=active(w),p=w.players[side];
     let events=[];
+    if(!h&&!['end','town'].includes(cmd.type))return null;
     if(cmd.type==='end') {
       events=nextTurn(w);
     } else if(cmd.type==='select') {
@@ -273,7 +551,7 @@
       if(!selected||selected.side!==side||selected===h) return null;
       p.selected=selected.id;events.push({type:'select',id:selected.id});
     } else if(cmd.type==='town') {
-      events=commitTown(w,h,cmd);
+      events=commitTown(w,cmd);
     } else if(cmd.type==='exchange') {
       events=exchange(w,h,cmd);
     } else if(cmd.type==='rest' && !h.resting) {
@@ -291,8 +569,12 @@
           events.push(engage(w,h,'duel',t,target));
           break;
         }
-        if(site?.kind==='shrine'){
-          events.push(engage(w,h,'shrine',t));
+        if(site?.kind==='town'&&site.owner!==side&&site.garrison.some(Boolean)){
+          events.push(engage(w,h,'garrison',t));
+          break;
+        }
+        if(site?.kind==='shrine'||site?.guard){
+          events.push(engage(w,h,site.guard?'monster':'shrine',t));
           break;
         }
         h.pos=t;
@@ -307,178 +589,136 @@
   function battle(w) {
     const enc=w.encounter;
     if(!enc||enc.resolved) return null;
-    const neutral=enc.kind==='shrine', foe=1-enc.side;
+    const {attack,sides}=enc,foe=1-attack,neutral=enc.kind==='shrine',wild=enc.kind==='monster';
     const heroes=enc.ids.map(id=>byId(w,id));
-    const armies=heroes.map(h=>h?.troops.slice());
-    if(neutral) armies[foe]=foe===0?[6,4,2,0,0,0]:[8,5,3,0,0,0];
-    const s=R.create({...w.config,map:neutral?'frost':w.config.map,armies,first:enc.side,seed:w.config.seed+w.actions});
+    const factions=sides.map(side=>side==null?1-faction(enc.side):faction(side));
+    const armies=heroes.map(h=>h?.troops.slice()||zeros());
+    if(enc.fortified){
+      const t=siteAt(w,enc.pos);
+      armies[foe]=sum(armies[foe],orient(t.garrison,t.house,sides[foe]));
+    }
+    if(neutral) armies[foe]=factions[foe]===0?[6,4,2,0,0,0]:[8,5,3,0,0,0];
+    if(wild){armies[foe]=siteAt(w,enc.pos).guard.slice();factions[foe]=2;}
+    const field={frost:'frost',ember:'ember',verdant:'sungate'}[board(w).biome];
+    if(!R.validForces(armies,factions))throw new Error('Invalid battlefield deployment');
+    const s=R.create({...w.config,world:true,map:neutral?'frost':wild?field:w.config.map,armies,factions,first:attack,seed:w.config.seed+w.actions});
+    if(enc.fortified)s.townHouse=siteAt(w,enc.pos).house;
+    s.seats=sides.slice();
+    if(neutral&&w.players.length===2&&w.config.mode!=='solo')s.seats[foe]=foe;
     s.mana=heroes.map(h=>h?h.mana:0);
     s.capacity=heroes.map(h=>h?capacity(h):D.maxMana);
-    s.commanders=heroes.map(h=>h?leader(h).id:null);
-    s.names=heroes.map(h=>h?leader(h).name:'Wardens');
-    if(neutral) s.neutral=foe;
+    s.commanders=enc.ids.slice();
+    s.names=heroes.map(h=>h?leader(h).name:neutral?'Wardens':wild?guardName(siteAt(w,enc.pos)):'Town guard');
+    if(neutral||wild)s.neutral=foe;
+    if(wild)s.monster=guardType(siteAt(w,enc.pos));
+    if(enc.kind==='garrison')s.garrison=foe;
     return s;
+  }
+  const battleSeat=(s,flank)=>s.seats?s.seats[flank]:s.neutral===flank?null:flank;
+  function remaining(s,flank) {
+    const counts=s.config.armies[flank].map(()=>0);
+    for(const u of s.units)if(u.side===flank)counts[u.rank??u.slot]=R.count(u);
+    return counts;
+  }
+  function retreatPlan(w,s){
+    const enc=w?.encounter,a=s&&R.active(s);
+    if(!a||!enc||enc.resolved||w.winner!==null)return null;
+    const flank=a.side,side=enc.sides[flank],h=byId(w,enc.ids[flank]);
+    if(!h||h.side!==side||s.commanders?.[flank]!==h.id)return null;
+    const counts=remaining(s,flank);
+    const survivors=counts.map((n,i)=>Math.min(n,h.troops[i]||0));
+    if(!survivors.some(Boolean))return null;
+    const reserve=subtract(counts,survivors);
+    const troops=survivors.map(n=>Math.round(n*.75));
+    return {flank,side,id:h.id,survivors,reserve,troops,mana:s.mana[flank],relics:h.relics,cost:leader(h).cost};
+  }
+  function battleOrder(w,s,command){
+    if(command?.type!=='retreat')return R.act(s,command);
+    const plan=retreatPlan(w,s);
+    if(!plan)return null;
+    const {id,side,flank,troops,relics,mana,reserve}=plan;
+    const p=w.players[side],h=byId(w,id);
+    p.retreated.push({id,troops:pack(native(troops),foreign(troops)),relics,mana,court:h.court});
+    removeHero(w,h);
+    w.encounter.ids[flank]=null;
+    if(w.encounter.fortified&&flank!==w.encounter.attack){
+      const t=siteAt(w,w.encounter.pos);
+      t.garrison=orient(reserve,side,t.house);
+      if(reserve.some(Boolean))w.encounter.kind='garrison';
+    }
+    note(w,side,commanders[id].name+' retreated with '+describeArmy(troops,side)+'.');
+    w.actions++;
+    return R.withdraw(s,plan);
+  }
+  function removeHero(w,h){
+    const p=w.players[h.side];
+    w.heroes=w.heroes.filter(other=>other.id!==h.id);
+    if(p.selected===h.id)p.selected=party(w,h.side)[0]?.id??null;
   }
   function settle(w,s) {
     const enc=w.encounter;
-    if(!enc||enc.resolved||!s||s.winner===null) return false;
+    if(!enc||enc.resolved||!s||s.winner===null)return false;
     enc.resolved=true;
-    const fallen=[];
-    for(const id of enc.ids) {
-      const h=byId(w,id);
-      if(!h) continue;
-      h.troops=h.troops.map((_,i)=>R.count(s.units[6*h.side+i]));
-      h.mana=s.mana[h.side];
-      if(s.winner===1-h.side) fallen.push(h);
+    const site=siteAt(w,enc.pos);
+    if(enc.kind==='monster'){
+      if(s.winner===enc.attack){
+        note(w,enc.side,leader(active(w)).name+' defeated the '+guardName(site)+'.');
+        delete site.guard;
+      }else site.guard=remaining(s,1-enc.attack);
     }
-    for(const h of fallen) {
-      w.heroes=w.heroes.filter(other=>other.id!==h.id);
-      const p=w.players[h.side];
-      if(p.selected===h.id) p.selected=party(w,h.side)[0]?.id??null;
-      note(w,h.side,leader(h).name+' fell in battle.');
-      if(!party(w,h.side).length){
-        w.winner=1-h.side;
-        w.reason=s.reason==='concede'?'concede':enc.kind==='duel'?'duel':'guardians';
+    for(const [flank,id] of enc.ids.entries()){
+      const h=byId(w,id),side=enc.sides[flank];
+      if(side===null)continue;
+      const lost=s.winner===1-flank;
+      let counts=lost?zeros():remaining(s,flank);
+      if(enc.fortified&&flank!==enc.attack){
+        // Split survivors back into the two original forces. If the hero's
+        // own ranks were wiped out, designate one surviving guard as escort.
+        const reserve=counts.map((n,i)=>Math.max(0,n-(h?.troops[i]||0)));
+        if(h&&!lost&&counts.every((n,i)=>n===reserve[i])){
+          const i=reserve.findIndex(Boolean);
+          if(i>=0)reserve[i]--;
+        }
+        site.garrison=orient(pack(native(reserve),foreign(reserve)),side,site.house);
+        counts=subtract(counts,reserve);
+      }
+      if(!h)continue;
+      if(lost){
+        removeHero(w,h);
+        note(w,side,leader(h).name+' fell in battle.');
+      }else{
+        h.troops=pack(native(counts),foreign(counts));h.mana=s.mana[flank];
       }
     }
-    if(s.winner===enc.side){
-      const h=byId(w,enc.ids[enc.side]);
+    if(s.winner===enc.attack){
+      const h=byId(w,enc.ids[enc.attack]);
       h.pos=enc.pos;
       if(enc.kind==='shrine'){
-        siteAt(w,enc.pos).spent=true;
+        site.spent=true;
         h.relics++;w.players[h.side].gold+=800;h.mana=capacity(h);
         note(w,h.side,leader(h).name+' won a shrine relic and 800 gold. Maximum mana increased by 4.');
-      } else {
-        const site=siteAt(w,enc.pos);
-        if(site) dealWithSite(w,h,site,[]);
-      }
+      }else if(site)dealWithSite(w,h,site,[]);
     }
+    for(const side of enc.sides)checkDefeat(w,side,s.reason==='concede'?'concede':'conquest');
     return true;
   }
   function leaveBattle(w) {
     if(!w.encounter?.resolved||w.winner!==null) return false;
     w.encounter=null;
+    if(w.players[w.side].defeated)nextTurn(w);
     return true;
   }
 
-  // Both armies use the same estimates and the same shop as a player.
-  // A seeded opening varies when the main force is ready to leave home.
-  const strength=h=>h.troops.reduce((v,n,i)=>v+n*E.unitMight(catalogs[h.side][i]),0);
-  const opening=w=>Math.imul(w.config.seed^0x239a5bd3,0x73a582b9)>>>0;
-  function shop(w) {
-    const side=w.side,p=w.players[side],cat=catalogs[side];
-    const next=visit(w).plan;
-    const level=w.config.difficulty;
-    const favored=level==='easy'?3:((opening(w)>>>3)%2?4:3);
-    const priority=[favored,1,2,0,favored===3?4:3,5];
-    let gold=p.gold;
-    const hires=[];
-    const safe=!party(w,1-side).some(enemy=>Math.abs(col(enemy.pos)-col(homes[side]))<6);
-    if(level!=='easy' && safe && rallyPoints(w,side).length){
-      const recruit=offers(w).find(c=>!c.unavailable && c.cost+(c.id<4?950:1250)<=gold);
-      if(recruit) {hires.push(recruit.id);gold-=recruit.cost;}
-    }
-    if(!p.builtToday){
-      const i=priority.find(k=>!next.built[k] && cat[k].build+cat[k].price<=gold);
-      if(i!==undefined){next.built[i]=true;gold-=cat[i].build;}
-      else if(next.built.every(Boolean)){
-        const j=priority.find(k=>!next.expanded[k]&&cat[k].expand<=gold);
-        if(j!==undefined){next.expanded[j]=true;gold-=cat[j].expand;}
-      }
-    }
-    // Refill the core army first so a costly new dwelling does not
-    // leave the commander without a screen for the ranged troops.
-    for(const i of [1,2,0,favored,5,favored===3?4:3]){
-      if(!next.built[i]) continue;
-      const n=Math.min(p.stock[i],Math.floor(gold/cat[i].price));
-      next.troops[i]+=n;gold-=n*cat[i].price;
-    }
-    return {type:'town',plan:next,hires};
+  function choose(w){
+    if(!free(w))return null;
+    const strategy=root.BannerStrategy||(typeof require==='function'?require('./strategy.js'):null);
+    return strategy.choose(w,api);
   }
-  function choose(w) {
-    if(!free(w)) return null;
-    const side=w.side,h=active(w),p=w.players[side],home=homes[side],castle=homes[1-side];
-    const friends=party(w),level=w.config.difficulty,hard=level==='hard';
-    const main=friends.find(u=>u.id===side)||friends.slice().sort((a,b)=>strength(b)-strength(a))[0];
-    const scout=h!==main;
-    const launch=(level==='easy'?5:hard?3:4)+(opening(w)%3);
-    const more=friends.find(v=>v!==h && !v.resting && (v.moves>0 || (v.pos===home && v.shopDay!==w.day)));
-    const done=()=>more?{type:'rest'}:{type:'end'};
-    if(h.pos===home && h.shopDay!==w.day) return shop(w);
-    if(h.resting||!h.moves||h.pos===castle) return more?{type:'select',id:more.id}:{type:'end'};
-    const paths=routes(w,h);
-    const dist=t=>paths.get(t)?.length??Infinity;
-    const go=t=>orderTo(w,t,paths)||done();
-    const foes=party(w,1-side).sort((a,b)=>dist(a.pos)-dist(b.pos));
-    const enemy=foes[0];
-    const ours=t=>side?col(t)>12:col(t)<12;
-    const invading=foes.filter(v=>ours(v.pos));
-    const garrison=heroAt(w,home);
-    const danger=invading.some(u=>Math.abs(col(u.pos)-col(home))<=6);
-    const canBeat=e=>strength(h)+h.mana*3 >= (strength(e)+e.mana*3)*(scout?1.08:hard ? .94 : .81);
-    // Holding an enemy castle is decisive, but relief of a siege comes first.
-    if(garrison?.side===1-side && dist(home)<Infinity)return go(home);
-    const quarry=foes.find(e=>dist(e.pos)<=h.moves && (canBeat(e)||danger&&!scout));
-    if(quarry)return go(quarry.pos);
-    if(!heroAt(w,castle) && dist(castle)<=h.moves)return go(castle);
-    const claim=w.sites.find(v=>v.kind==='shrine'&&!v.spent&&v.homeSide===side);
-    if(!scout && !danger && claim && level!=='easy' && w.day>=3 && w.day<=launch &&
-       strength(h)>590 && h.mana>=5 && dist(claim.pos)<=h.moves)return go(claim.pos);
-    if(!scout && h.shopDay!==w.day && !garrison && dist(home)<Infinity &&
-       (w.day===1 || dist(home)<=h.moves && p.gold>=700 && (w.day<launch||!canBeat(enemy)) &&
-         (w.day<=3 || h.relics || level==='easy' || w.day>=launch)))return go(home);
-    if(danger&&!scout && dist(invading[0].pos)<Infinity)return go(invading[0].pos);
-    // Scouts avoid landing within one day's reach of a superior army.
-    const threats=scout?foes.filter(u=>!canBeat(u)).map(u=>({r:routes(w,u),reach:leader(u).speed})):[];
-    const exposed=t=>threats.some(v=>(v.r.get(t)?.length??Infinity)<=v.reach);
-    const safeMove=t=>{
-      const path=paths.get(t);
-      if(!path)return null;
-      for(let i=Math.min(h.moves,path.length)-1;i>=0;i--){
-        if(!exposed(path[i]))return {type:'travel',to:path[i]};
-      }
-      return null;
-    };
-    const sites=w.sites.filter(v=>!v.spent&&!heroAt(w,v.pos)&&dist(v.pos)<Infinity&&
-      (v.kind==='chest'||v.kind==='mine'&&v.owner!==side||v.kind==='mill'&&v.visited[side]!==week(w)));
-    const value=v=>({mine:10,chest:8,mill:4}[v.kind])-dist(v.pos);
-    sites.sort((a,b)=>value(b)-value(a));
-    const local=sites.filter(v=>v.homeSide===side);
-    if(scout){
-      for(const v of sites){
-        if(v.homeSide!==side && w.day<launch-1)continue;
-        const step=safeMove(v.pos);
-        if(step)return step;
-      }
-      if(w.day>=launch-1 && !heroAt(w,castle)) {
-        const step=safeMove(castle);
-        if(step)return step;
-      }
-      if(exposed(h.pos)) {
-        const cover=[...paths.keys()].filter(t=>!heroAt(w,t)&&!siteAt(w,t)&&!exposed(t)&&dist(t)<=h.moves);
-        cover.sort((a,b)=>Math.abs(col(a)-col(home))-Math.abs(col(b)-col(home)));
-        if(cover.length)return go(cover[0]);
-      }
-      return done();
-    }
-    if(w.day<launch && !danger){
-      const target=local.find(v=>dist(v.pos)<=h.moves && v.kind!=='mill');
-      if(target)return go(target.pos);
-      if(claim && level!=='easy' && strength(h)>590 && h.mana>=5 && dist(claim.pos)<Infinity && w.day>=2)return go(claim.pos);
-      if(!garrison && h.shopDay!==w.day && p.gold>=550 && dist(home)<Infinity)return go(home);
-      if(local.length && local[0].kind!=='mill')return go(local[0].pos);
-      if(w.day<launch-1)return done();
-    }
-    if(enemy && dist(enemy.pos)<Infinity && (canBeat(enemy)||danger||w.day>launch+2))return go(enemy.pos);
-    if(dist(castle)<Infinity && !heroAt(w,castle))return go(castle);
-    if(enemy && dist(enemy.pos)<Infinity)return go(enemy.pos);
-    return done();
-  }
-  // In solo matches the player does not have to take control of a neutral
-  // army when the computer challenges a shrine. Use the same battle rules.
+  // Simulate fights that involve no human banner with the very same
+  // tactical rules. A human defending a town always commands its garrison.
   function resolveGuardians(w,chooseBattle) {
     const enc=w.encounter;
-    if(w.config.mode!=='solo'||!enc||enc.resolved||enc.kind!=='shrine'||enc.side===w.config.human)return null;
+    if(!enc||enc.resolved||enc.sides.some(side=>isHuman(w,side)))return null;
     const commander=leader(active(w)).name;
     const battleState=battle(w);
     while(battleState.winner===null){
@@ -486,40 +726,110 @@
       if(!R.act(battleState,cmd))R.act(battleState,{type:'defend'});
     }
     settle(w,battleState);
-    const result=battleState.winner===enc.side?' claimed a shrine relic.':
-      battleState.winner===2?' withdrew from the shrine.':' fell at the shrine.';
+    const won=battleState.winner===enc.attack;
+    const result=battleState.winner===2?' withdrew.':won?
+      (enc.kind==='shrine'?' claimed a shrine relic.':' won a battle.'):' fell in battle.';
     leaveBattle(w);
     return {state:w.encounter?battleState:null,event:{type:'guardians',text:commander+result}};
   }
+  // The first release stored one town inside each player. Migrate those
+  // treasuries and buildings only once and keep ongoing battles in place.
+  function upgrade(w){
+    if(w?.version!==2||!w.config||!Array.isArray(w.players)||!Array.isArray(w.sites))return;
+    if(w.config.realm===undefined&&w.players.length===2){
+      w.config.realm='vale';
+      w.config.humans=w.config.mode==='solo'?[w.config.human]:[0,1];
+      if(w.encounter){
+        const e=w.encounter;
+        e.sides=[0,1];e.attack=e.side;e.fortified=false;
+        if(e.kind==='shrine')e.sides[1-e.side]=null;
+      }
+    }
+    if(w.domains===1)return;
+    const map=board(w);
+    for(const [i,base] of map.sites.entries()){
+      if(i===w.sites.length&&base.kind==='town'&&base.homeSide===null)w.sites.push(newSite(base,map.players));
+    }
+    let number=0;
+    for(const t of w.sites){
+      if(t.kind!=='town')continue;
+      const p=w.players[t.homeSide];
+      equipTown(t,t.homeSide===null?number++:0,p);
+      if(t.spent){t.spent=false;t.owner=null;t.garrison=zeros();}
+      const present=heroAt(w,t.pos);
+      if(present&&t.owner!==present.side){t.owner=present.side;delete t.guard;t.garrison=zeros();}
+    }
+    for(const [side,p] of w.players.entries()){
+      p.retreated??=[];
+      p.defeated=!active(w,side)&&towns(w,side).length===0;
+      for(const k of ['built','expanded','stock','builtToday','garrison'])delete p[k];
+      for(const h of [...party(w,side),...p.retreated])h.court??=side;
+    }
+    if(!w.wilds&&w.actions===0)placeGuards(w);
+    w.domains=1;
+  }
   function validSave(w) {
-    if(!w || w.version!==2 || !w.config?.world || !['solo','hotseat'].includes(w.config.mode) ||
-       !Object.hasOwn(D.maps,w.config.map)|| ![0,1].includes(w.side) || ![0,1].includes(w.config.first) ||
-       !Number.isInteger(w.day)||w.day<1||w.day>turnLimit+1 || ![null,0,1,2].includes(w.winner))return false;
-    if(!Array.isArray(w.players)||w.players.length!==2||!Array.isArray(w.heroes)||
-       !Array.isArray(w.sites)||w.sites.length!==landmarks.length||!Array.isArray(w.history))return false;
-    const ids=new Set(),positions=new Set();
-    for(const h of w.heroes){
-      const info=commanders[h?.id];
-      if(!info||h.side!==info.side||!Number.isInteger(h.id)||ids.has(h.id)||!passable.has(h.pos)||positions.has(h.pos)||
-         !R.validArmies([h.troops,h.troops])||!Number.isInteger(h.moves)||h.moves<0||!Number.isInteger(h.mana)||
-         !Number.isInteger(h.relics)||h.relics<0||h.mana<0||h.mana>capacity(h)) return false;
-      ids.add(h.id);positions.add(h.pos);
-    }
-    for(const side of [0,1]){
-      const p=w.players[side],h=active(w,side);
-      if(!Array.isArray(p?.enlisted)||party(w,side).some(u=>!p.enlisted.includes(u.id)))return false;
-      if(!h){if(w.winner!==1-side) return false;continue;}
-      if(h.side!==side || p.selected!==h.id)return false;
-      const entry=visit(w,side);
-      if(E.visitCost(entry,entry.plan,catalogs[side])!==0)return false;
-    }
-    if(w.encounter && (!['duel','shrine'].includes(w.encounter.kind)||!Array.isArray(w.encounter.ids)||
-       w.encounter.ids.length!==2||w.encounter.side!==w.side||!passable.has(w.encounter.pos)))return false;
-    return w.sites.every((v,i)=>v && v.pos===landmarks[i].pos && v.kind===landmarks[i].kind &&
-      [null,0,1].includes(v.owner)&&Array.isArray(v.visited)&&v.visited.length===2);
+    try{
+      upgrade(w);
+      if(!w || w.version!==2 || w.domains!==1 || !w.config?.world || !['solo','hotseat'].includes(w.config.mode) ||
+         !Object.hasOwn(D.maps,w.config.map)||!maps.some(m=>m.id===w.config.realm))return false;
+      const map=board(w),all=seats(map.players),valid=i=>all.includes(i);
+      if(!Array.isArray(w.players)||w.players.length!==map.players||!Array.isArray(w.heroes)||
+         !Array.isArray(w.sites)||w.sites.length!==map.sites.length||!Array.isArray(w.history)||
+         !valid(w.side)||!valid(w.config.first)||!valid(w.config.human)||!Array.isArray(w.config.humans)||
+         !w.config.humans.every(valid)||!isHuman(w,w.config.human)||!Number.isInteger(w.actions)||w.actions<0||
+         !Number.isInteger(w.day)||w.day<1||w.day>limit(w)||![null,...all,map.players].includes(w.winner))return false;
+      const ids=new Set(),positions=new Set();
+      function validOfficer(h,side){
+        if(!valid(side)||!Number.isInteger(h?.id)||!commanders[h.id]||ids.has(h.id)||
+          !w.players[side].enlisted.includes(h.id)||!Number.isInteger(h.court)||!banners[h.court]||
+          !company(h.troops)||!Number.isInteger(h.mana)||!Number.isInteger(h.relics)||
+          h.relics<0||h.mana<0||h.mana>capacity(h))return false;
+        ids.add(h.id);return true;
+      }
+      for(const h of w.heroes){
+        if(!validOfficer(h,h.side)||!map.passable.has(h.pos)||positions.has(h.pos)||
+           !Number.isInteger(h.moves)||h.moves<0)return false;
+        positions.add(h.pos);
+      }
+      for(const side of all){
+        const p=w.players[side],h=active(w,side);
+        if(!Array.isArray(p?.enlisted)||!Array.isArray(p.retreated)||!Number.isInteger(p.gold)||p.gold<0)return false;
+        for(const r of p.retreated)if(!validOfficer(r,side))return false;
+        const eliminated=!h&&!towns(w,side).length;
+        if(p.defeated!==eliminated||eliminated&&p.retreated.length)return false;
+        if(h?h.side!==side||p.selected!==h.id:p.selected!==null)return false;
+      }
+      if(!living(w).length||w.players[w.side].defeated&&w.winner===null&&!w.encounter?.resolved)return false;
+      const enc=w.encounter;
+      if(enc && (!['duel','shrine','garrison','monster'].includes(enc.kind)||!Array.isArray(enc.ids)||!Array.isArray(enc.sides)||
+         enc.ids.length!==2||enc.sides.length!==2||enc.side!==w.side||!map.passable.has(enc.pos)||
+         ![0,1].includes(enc.attack)||enc.sides[enc.attack]!==enc.side))return false;
+      let freeTown=0;
+      return w.sites.every((v,i)=>{
+        const base=map.sites[i];
+        if(!v||v.pos!==base.pos||v.kind!==base.kind||v.homeSide!==base.homeSide||
+           !(v.owner===null||valid(v.owner)&&!w.players[v.owner].defeated)||
+           !Array.isArray(v.visited)||v.visited.length!==map.players)return false;
+        if(v.guard!==undefined&&(v.spent||v.owner!==null||!['mine','chest','town'].includes(v.kind)||
+           !R.validArmies([v.guard,v.guard])))return false;
+        if(v.kind!=='town')return true;
+        const heritage=base.house??base.homeSide;
+        const officer=base.homeSide===null?24+freeTown++*2:officerId(heritage,1);
+        if(v.spent||v.name!==(base.name||banner(heritage).name)||v.house!==heritage||
+          v.officers?.length!==2||v.officers[0]!==officer||v.officers[1]!==(
+            base.homeSide===null?officer+1:officerId(heritage,2))||
+          !validCounts(v.garrison)||types(v.garrison)>E.GARRISON_SLOTS)return false;
+        const plan={built:v.built,expanded:v.expanded,troops:native(v.garrison)};
+        const entry={plan,day:w.day,gold:0,builtToday:v.builtToday,stock:v.stock};
+        return E.visitCost(entry,plan,catalogs[faction(heritage)])===0;
+      });
+    }catch{return false;}
   }
   const api={COLS,ROWS,MOVES,BASE_GOLD,MINE_GOLD,tile,col,row,mirror,homes,tiles,passable,blocked,
-    neighbors,catalogs,create,siteAt,heroAt,income,onSiege,week,free,visit,routes,orderTo,act,battle,settle,
+    board,maps,mapFor,configure,limit,living,isHuman,battleSeat,concede,upgrade,home,town,towns,rallyPoints,distance,banner,banners,faction,garrison,visitor,unit,ranks,
+    guardType,guardName,retreatPlan,battleOrder,
+    neighbors,catalogs,create,siteAt,heroAt,income,week,free,visit,routes,orderTo,act,battle,settle,
     leaveBattle,choose,resolveGuardians,commanders,active,byId,party,leader,capacity,offers,nextTo,turnLimit,validSave};
   root.BannerWorld=api;
   if(typeof module!=='undefined' && module.exports) module.exports=api;

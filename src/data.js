@@ -39,6 +39,16 @@
       ['dragon', 'Bone Dragons', 2, 105, 36, 14, 1.20, [1.90, 27, 44]]
     ])
   ];
+  // Wild creatures use the familiar six battlefield roles but cannot be
+  // bought or recruited. A guarding pack fights without a commander.
+  const monsters = army([
+    ['mossback', 'Moss Golems', 4, 38, 8, 24, .99, [1.68, 38, 33]],
+    ['quillboar', 'Quillboars', 6, 15, 5, 9, .92, [1.68, 30, 56]],
+    ['stormwing', 'Stormwings', 3, 29, 9, 10, 1.1, [1.87, 31, 42]],
+    ['direwolf', 'Dire Wolves', 5, 19, 7, 9, 1.04, [1.8, 27, 37]],
+    ['wildwisp', 'Grove Wisps', 4, 19, 7, 4, .94, [1.76, 42, 34]],
+    ['firedrake', 'Ember Drakes', 2, 73, 23, 16, 1.13, [1.84, 28, 45]]
+  ]);
   const spells = {
     bolt: { name: 'Stormbolt', cost: 5, enemy: true, effect: 64, description: 'Deal 64 damage to one enemy. Ignores armor and defending.' },
     mend: { name: 'Restoration', cost: 5, effect: 84, description: 'Restore up to 84 health, including fallen troops in a surviving stack.' },
@@ -54,7 +64,7 @@
     ember: { name: 'Ember Rift', description: 'Two rocky wings frame a wide central lane.',
       rocks: [[3, 1, 'stump'], [8, 1, 'stone'], [4, 2, 'crags'], [8, 2, 'pillar'], [4, 4, 'stone'], [8, 4, 'crags'], [3, 5, 'pillar'], [8, 5, 'stump']] }
   };
-  const data = { factions, units, spells, maps, maxMana: 15 };
+  const data = { factions, units, monsters, spells, maps, maxMana: 15 };
   root.BannerData = data;
   if (typeof module !== 'undefined' && module.exports) module.exports = data;
 })(globalThis);

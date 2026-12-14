@@ -107,7 +107,7 @@ svg,img{display:block;pointer-events:none;user-select:none;-webkit-user-drag:non
 .pointer:before,.pointer:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#ffe77d 49%,#ce8220 51%);clip-path:polygon(0 12%,50% 31%,100% 12%,50% 100%)}
 .pointer:after{inset:1% 18% 28%;background:linear-gradient(90deg,#fff9d1 50%,#ffdb61 50%)}
 @keyframes signal{50%{translate:0 -5px}}
-.piece{position:absolute;left:50%;bottom:39%;width:var(--unit);height:var(--unit);transform:translateX(-50%) scaleX(var(--facing));z-index:1;filter:drop-shadow(1px 2px 1px #060603be) drop-shadow(0 0 1px #0008);transform-origin:50% 94%}
+.piece{position:absolute;left:50%;bottom:39%;width:var(--unit);height:var(--unit);transform:translateX(-50%) scaleX(calc(var(--facing) * var(--native-facing,1)));z-index:1;filter:drop-shadow(1px 2px 1px #060603be) drop-shadow(0 0 1px #0008);transform-origin:50% 94%}
 .piece img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:50% 100%}
 .piece .action,.piece .march{visibility:hidden}
 .troop.striking .idle,.troop.striding .idle{visibility:hidden}
@@ -300,11 +300,25 @@ svg,img{display:block;pointer-events:none;user-select:none;-webkit-user-drag:non
   #tip{max-width:90vw;font-size:14px}
   #grid .hex{stroke-width:.8}
 }
-@media(max-width:385px) and (orientation:portrait){
+@media(max-width:520px) and (orientation:portrait){
   .hero-medallion{width:8vw}.hero-name{font-size:11px}
   .mana .gem{display:none}.hero-data{padding:0 1.3vw}
   .command span{font-size:9px}
   #whose-turn{font-size:8px}
+}
+.command[data-do=retreat] img{mix-blend-mode:normal;filter:drop-shadow(0 1px 3px #0008)}
+@media(orientation:landscape), (min-width:1101px){
+  #dock:has([data-do=retreat]:not([hidden])){grid-template-columns:25.5% minmax(0,1fr) 28.5%}
+}
+@media(orientation:portrait) and (max-width:1100px){
+  #dock:has([data-do=retreat]:not([hidden])){grid-template-columns:40% minmax(0,1fr)}
+  #dock:has([data-do=retreat]:not([hidden])) #commands{gap:.9vw}
+  #dock:has([data-do=retreat]:not([hidden])) .command span{font-size:clamp(8px,2.45vw,15px)}
+}
+@media(orientation:portrait) and (max-width:520px){
+  .hero-name{font-size:clamp(9px,2.75vw,13px);white-space:normal;line-height:1.06}
+  .hero-data{width:22.5vw}
+  .hero-name em{font-size:9px;line-height:1.4}
 }
 @media(prefers-reduced-motion:reduce){
   *,*:before,*:after{transition-duration:0s!important;animation-duration:.01ms!important;animation-iteration-count:1!important}

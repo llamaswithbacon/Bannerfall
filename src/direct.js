@@ -1,5 +1,5 @@
-/* A private data channel for two copies of the game. The signaling ID
- * locates a browser. It is independent of the single-use guest credential.
+/* Each guest has a private data channel to the host. The signaling ID
+ * locates a browser. It is independent of the per-seat credential.
  * No broker connection or library load occurs during offline play. */
 (function(root){
   'use strict';
@@ -77,7 +77,7 @@
       return structuredClone(reply);
     }
     function receive(c) {
-      if(!host || links.size>=6 || c.label!=='bannerfall-v1'){c.close();return;}
+      if(!host || links.size>=16 || c.label!=='bannerfall-v1'){c.close();return;}
       links.add(c);
       const drop=()=>links.delete(c);
       c.on('close',drop);c.on('error',drop);
@@ -89,7 +89,7 @@
           if(!Number.isSafeInteger(packet.seq)||!packet.body || typeof packet.body!=='object')return;
           seq=packet.seq;
           const body=packet.body;
-          if(body.key===key||body.op==='create'||body.op==='replace')throw fail('Only the host can do that.',403);
+          if(body.key===key||['create','replace','start','bot','computer'].includes(body.op))throw fail('Only the host can do that.',403);
           reply={seq,value:run(body)};
         }catch(e){
           reply={seq,error:e.status?e.message:'Invalid order.',status:e.status||400};

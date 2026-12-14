@@ -15,7 +15,7 @@
   const prefs={sound:true,music:false,speed:1,grid:true,...storage.read('preferences')};
   const W=root.BannerWorld, M=root.BannerMap;
   const directBattle=location.hash==='#quick';
-  const draft={mode:'solo',human:0,map:'sungate',difficulty:'normal',town:false,world:!directBattle};
+  const draft={realm:'vale',localSeats:null,onlineSeats:null,mode:'solo',human:0,map:'sungate',difficulty:'normal',town:false,world:!directBattle};
   let world=directBattle?null:W.create({seed:seed()});
   let s=world?null:R.create({seed:seed()}), spell=null, busy=false, auto=false, timer=null;
   let modal='',townCleanup=null,toastTimer,bannerTimer;
@@ -25,26 +25,26 @@
   const finished=()=>(onMap()?world:s).winner!==null;
   const playingOnline=()=>Boolean(packet && (packet.state||packet.world));
   const humanSide=()=>playingOnline()?packet.you:config().human;
-  const isHuman=()=>!finished() && (config().mode==='hotseat'||(onMap()?world.side:R.active(s)?.side)===humanSide());
+  const currentSeat=()=>onMap()?world.side:R.active(s)?W.battleSeat(s,R.active(s).side):null;
+  const humanSeat=side=>side!=null&&(world?W.isHuman(world,side):config().mode!=='solo'||side===humanSide());
+  const isHuman=()=>!finished()&&humanSeat(currentSeat())&&(!playingOnline()||currentSeat()===humanSide());
   const canPlay=()=>isHuman() && !auto && !busy;
   const battlefieldName=side=>s.names?.[side]||D.factions[side].hero;
-  const fighter=side=>s.neutral===side?{name:'Wardens',portrait:'assets/world/shrine.webp'}:
+  const troopBanner=side=>s.neutral===side?(s.monster!=null?'Wild guardians':'Shrine wardens'):W.banner(W.battleSeat(s,side))?.name||D.factions[side].name;
+  const fighter=side=>s.neutral===side&&s.monster!=null?
+    {name:s.names[side],portrait:'assets/units/'+D.monsters[s.monster].key+'.webp'}:s.neutral===side?{name:'Wardens',portrait:'assets/world/shrine.webp'}:
+    s.garrison===side?{name:'Town guard',portrait:s.townHouse!=null?'assets/castles/house-'+s.townHouse+'.webp':'assets/world/'+(s.config.factions[side]?'dusk':'dawn')+'.webp'}:
     W.commanders[s.commanders?.[side]]||{name:D.factions[side].hero,portrait:D.factions[side].portrait};
   function controller(side) {
-    return config().mode==='hotseat' ? 'P'+(side+1) : side===humanSide()?'You':playingOnline()?'Rival':'CPU';
+    if(!humanSeat(side))return 'CPU';
+    return config().mode==='hotseat'?'P'+(side+1):side===humanSide()?'You':'P'+(side+1);
   }
   function save() {
     if(config().mode==='online'||playingOnline()) return;
     storage.put(world?'adventure-v2':'battle-v1',world?{world,state:s}:s);
   }
   function validBattle(old) {
-    if(!old || old.version!==1 || old.config?.mode==='online' || !Object.hasOwn(D.maps,old.config?.map)) return false;
-    if(!Array.isArray(old.units)||old.units.length!==12||!Array.isArray(old.queue)||!R.validArmies(old.config.armies))return false;
-    if(old.units.some((u,i)=>u.id!==i||u.side!==Math.floor(i/6)||u.slot!==i%6||!Number.isInteger(u.hp)||
-      !R.tiles.includes(u.pos)||u.hp<0||u.hp>u.max)) return false;
-    if(old.winner===null && !R.active(old)?.hp) return false;
-    R.choices(old);
-    return true;
+    return old?.config?.mode!=='online'&&R.validBattleSave(old);
   }
   function load(adventure) {
     try {
@@ -57,7 +57,7 @@
         s=old;world=null;
       }
       const cfg=config();
-      Object.assign(draft,{mode:cfg.mode,human:cfg.human,map:cfg.map,difficulty:cfg.difficulty,town:!!cfg.town,world:adventure});
+      Object.assign(draft,{realm:cfg.realm||draft.realm,localSeats:cfg.humans?.slice()||null,mode:cfg.mode,human:cfg.human,map:cfg.map,difficulty:cfg.difficulty,town:!!cfg.town,world:adventure});
       return true;
     } catch {return false;}
   }
@@ -84,24 +84,36 @@
   }
   function waitForTurn() {
     clearTimeout(timer);
-    if(panel.open || !town.hidden || busy || finished() || config().mode==='online' ||
-      (isHuman() && !auto) || document.hidden) return;
+    const online=playingOnline();
+    if(busy||!town.hidden||finished())return;
+    if(online){
+      if(!room.isHost()||humanSeat(currentSeat())||!connected)return;
+    }else if(panel.open||document.hidden||isHuman()&&!auto)return;
+    const large=world?.players.length>2;
+    const delay=onMap()?(large?45:420):auto?360:760;
     timer=setTimeout(()=>{
-      if(panel.open || !town.hidden || busy || (!auto && isHuman())) return;
-      if(onMap()){
-        const cmd=W.choose(world);
-        if(cmd) worldCommand(cmd,true);
-      }else{
-        const cmd=AI.choose(s);
-        if(cmd) perform(cmd,true);
+      if(busy||!town.hidden||finished()||(!auto&&isHuman()))return;
+      if(playingOnline()){
+        if(!room.isHost()||humanSeat(currentSeat()))return;
+        lock();
+        room.send('bot').catch(e=>{busy=false;draw();if(e.status!==409)toast(e.message);});
+      }else if(!panel.open){
+        if(onMap()){
+          const cmd=W.choose(world);
+          if(cmd)worldCommand(cmd,true);
+        }else{
+          const cmd=AI.choose(s);
+          if(cmd)perform(cmd,true);
+        }
       }
-    },(onMap()?420:auto?410:760)/prefs.speed);
+    },delay/prefs.speed);
   }
   function who() {
     const a=R.active(s);
     if(!a) return s.winner===2?'Draw':'Battle over';
     if(auto) return 'Auto play';
-    if(s.config.mode==='hotseat') return 'Player '+(a.side+1);
+    if(!humanSeat(currentSeat()))return 'CPU turn';
+    if(s.config.mode==='hotseat') return 'Player '+(currentSeat()+1);
     return isHuman()?'Your turn':playingOnline()?'Rival’s turn':'Enemy turn';
   }
   function hint() {
@@ -139,9 +151,11 @@
     const a=R.active(s);
     for(const i of [0,1]){
       const info=fighter(i),el=$('hero'+i);
-      el.hidden=false;
-      el.innerHTML=A.captain(i,controller(i),s.mana[i],s.cast[i],s.capacity?.[i],info);
-      el.title=s.neutral===i?'Shrine wardens · No spells':`${D.factions[i].name} · ${s.mana[i]} mana · ${s.cast[i]?'Spell cast':'Spell ready'}`;
+      el.hidden=false;el.dataset.hero=i;
+      const seat=W.battleSeat(s,i);
+      el.style.setProperty('--accent',W.banner(seat)?.color||D.factions[i].color);
+      el.innerHTML=A.captain(i,controller(seat),s.mana[i],s.cast[i],s.capacity?.[i],info);
+      el.title=s.neutral===i?troopBanner(i)+' · No spells':s.garrison===i?'Town guard · No spells':`${troopBanner(i)} · ${s.mana[i]} mana · ${s.cast[i]?'Spell cast':'Spell ready'}`;
       el.setAttribute('aria-label',info.name+', '+el.title);
     }
     $('round').textContent='Round '+s.round;
@@ -158,9 +172,11 @@
     $('queue').innerHTML=timeline().map(({u,round},idx,list)=>
       `<button aria-label="Round ${round}, ${R.name(u)}, ${R.count(u)}" class="order side${u.side}${idx===0 && a?' now':''}${idx && round!==list[idx-1].round?' next-round':''}" data-inspect="${u.id}">${portrait(u)}${u.waited && round===s.round?icon('hour'):''}</button>`
     ).join('');
-    ctrl('book').disabled=!canPlay()||s.neutral===a?.side;
+    ctrl('book').disabled=!canPlay()||s.neutral===a?.side||s.garrison===a?.side;
     ctrl('wait').disabled=!canPlay()||!R.canWait(s);
     ctrl('defend').disabled=!canPlay();
+    ctrl('retreat').hidden=!world;
+    ctrl('retreat').disabled=!canPlay()||!W.retreatPlan(world,s);
     ctrl('book').classList.toggle('is-active',!!spell);
     $('cast-message').hidden=!spell;
     if(spell) $('cast-message').innerHTML=`<span>${D.spells[spell].name} · Choose ${D.spells[spell].enemy?'an enemy':'an ally'}</span><button data-do="cancel-spell">Cancel</button>`;
@@ -170,9 +186,9 @@
   function lock() {
     busy=true;
     $('game').classList.add('busy');
-    for (const key of ['book','wait','defend']) ctrl(key).disabled=true;
+    for (const key of ['book','wait','defend','retreat']) ctrl(key).disabled=true;
     F.clear();
-    if(onMap()) {M.reset();$('go-town').disabled=true;$('end-day').disabled=true;}
+    if(onMap()) {M.reset();$('go-town').disabled=true;$('ride-home').disabled=true;$('end-day').disabled=true;}
     spell=null;$('cast-message').hidden=true;
     clearTimeout(timer);
   }
@@ -186,7 +202,8 @@
       busy=false;
       draw();
       if(s.winner!==null) return endBattle();
-      if(s.round!==before.round) announce(`Round ${s.round}`);
+      if(events.some(e=>e.type==='retreat')) announce('The town guard holds the line',1700);
+      else if(s.round!==before.round) announce(`Round ${s.round}`);
       else if(isHuman() && !auto && R.active(before)?.side!==R.active(s)?.side) audio.play('turn');
       waitForTurn();
     }
@@ -200,7 +217,7 @@
       return;
     }
     const before=structuredClone(s);
-    const events=R.act(s,cmd);
+    const events=W.battleOrder(world,s,cmd);
     if(!events) {toast('That order is unavailable.');return;}
     if(world && s.winner!==null) W.settle(world,s);
     lock();save();
@@ -252,28 +269,52 @@
       if(world.encounter){closePanel(false);F.reset();}
       draw();
       if(finished()) return endBattle();
-      if(onMap() && events.some(e=>e.type==='visit') && canPlay()) return visitTown();
+      if(onMap()&&before.side===world.side&&events.some(e=>e.type==='visit')&&canPlay()) return visitTown();
       const guardians=events.find(e=>e.type==='guardians');
       if(guardians) toast(guardians.text);
       const dawn=events.find(e=>e.type==='dawn');
       if(dawn) announce(`Day ${world.day}${dawn.growth?' · New recruits':''}`);
       else if(events.some(e=>e.type==='turn')&&isHuman()) audio.play('turn');
-      if(onMap() && W.onSiege(world,1-world.side) && canPlay()) announce('Your town is occupied. Retake it this turn!',3200);
       waitForTurn();
     }
   }
-  function visitTown() {
-    if(!onMap() || !canPlay() || W.active(world).pos!==W.homes[world.side] || !town.hidden) return;
+  function pickTown(ride=false,hall=false){
+    if(!onMap()||!canPlay())return;
+    const list=W.towns(world),hero=W.active(world);
+    if(!list.length)return toast('Claim a town to recruit again.');
+    if(list.length===1)return ride?M.rideHome(list[0].pos):visitTown(list[0].pos,hall);
+    const paths=ride?W.routes(world):null;
+    show('possessions','Your towns',ride?'Ride to town':hall?'Choose a command hall':'Manage a town',`
+      <div class="town-list">${list.map(t=>{
+        const visitor=W.visitor(world,world.side,t.pos);
+        const steps=paths?.get(t.pos)?.length;
+        const caption=visitor?W.leader(visitor).name+' at the gates':ride?steps==null?'Route blocked':steps+' steps':t.builtToday?'Built today':'Ready to build';
+        return `<button data-town-pos="${t.pos}" ${ride&&(visitor&&visitor!==hero||steps==null)?'disabled':''}>
+          <img src="assets/castles/house-${t.house}.webp" alt="">
+          <span><b>${esc(t.name)}</b><small>${W.banner(t.house).name} · ${force(t.garrison)} stationed</small>
+          <small>${caption}</small></span>${icon('arrow')}</button>`;
+      }).join('')}</div><div class="actions">${btn('close','Back to map')}</div>`);
+    for(const el of panel.querySelectorAll('[data-town-pos]'))el.onclick=()=>{
+      const pos=Number(el.dataset.townPos);
+      closePanel(false);
+      if(ride)M.rideHome(pos);else visitTown(pos,hall);
+    };
+  }
+  function visitTown(pos,openHall=false) {
+    if(!onMap()||!canPlay()||!town.hidden)return;
+    const side=world.side,t=W.town(world,side,pos);
+    if(!t)return;
+    const f=W.faction(t.house);
     closePanel(false);clearTimeout(timer);M.reset();
     town.hidden=false;$('game').inert=true;audio.setScene('town');
-    const commander=W.leader(W.active(world));
-    const factions=D.factions.map((f,i)=>i===world.side?{...f,hero:commander.name,portrait:commander.portrait}:f);
+    const factions=D.factions.map((item,i)=>i===f?{...W.banner(t.house),name:t.name}:item);
     townCleanup=root.BannerTown.open(town,{
-      mode:'world',human:world.side,units:D.units,factions,
-      visit:W.visit(world),commanders:W.offers(world),
-      onCommit(plan,hires){
+      mode:'world',human:f,units:D.units,factions,
+      visit:W.visit(world,side,t.pos),commanders:W.offers(world,side,t.pos),
+      garrison:W.garrison(world,side,t.pos),openHall,
+      onCommit(plan,hires,garrison,foreignGarrison){
         resetTown();
-        worldCommand({type:'town',plan,hires});
+        worldCommand({type:'town',pos:t.pos,plan,hires,garrison,foreignGarrison});
       },
       onCancel(){resetTown();draw();waitForTurn();}
     });
@@ -285,7 +326,7 @@
       return;
     }
     if(W.leaveBattle(world)) {
-      s=null;prepare();save();draw();waitForTurn();
+      s=null;prepare();save();draw();if(finished())endBattle();else waitForTurn();
     }
   }
 
@@ -321,16 +362,16 @@
     if(busy) return;
     const online=playingOnline(),ended=finished(),map=onMap();
     const other=storage.read(world?'battle-v1':'adventure-v2');
-    const title=map?'The Shattered Vale':D.maps[s.config.map].name;
+    const title=map?W.board(world).name:D.maps[s.config.map].name;
     show('menu','Fantasy Skirmish','Bannerfall',`
-      <p class="menu-sub">${title} &nbsp; · &nbsp; ${online?'Private match':config().mode==='hotseat'?'Two players':'Solo'}</p>
+      <p class="menu-sub">${title} &nbsp; · &nbsp; ${online?'Private match':config().mode==='hotseat'?(world?.config.humans.length||2)+' local players':'Solo'}</p>
       <div class="menu-buttons">
         ${btn('close',map?'Return to map':ended?'View battlefield':'Resume battle','primary')}
         ${online?btn('room',icon('link')+' Match details'):`<div class="pair">${btn('setup','New game')}${btn(world?'quick':'adventure',world?'Quick battle':'Overworld')}</div>`}
         ${!online && other && (world?other.winner:other.world?.winner)===null?btn('resume-other',world?'Continue quick battle':'Continue overworld'):''}
         ${online?'':btn('host',icon('link')+' Private match')}
         <div class="pair">${btn('help','How to play')}${btn('log',map?'Adventure log':'Battle log')}</div>
-        ${ended?btn('results',map?'Match results':'Battle results'):online?btn('surrender','Concede match','danger'):!map && config().mode==='solo'?btn('auto',icon('auto')+(auto?' Take control':' Auto battle')):''}
+        ${ended?btn('results',map?'Match results':'Battle results'):online?(!world?.players[humanSide()].defeated&&(map||s.seats?.includes(humanSide())||!world)?btn('surrender','Concede match','danger'):''):!map&&config().mode==='solo'?btn('auto',icon('auto')+(auto?' Take control':' Auto battle')):''}
       </div>
       <div class="option-row">${toggle('sound','Sound')}${toggle('music','Music')}${toggle('grid','Grid')}</div>
       <div class="speed-controls"><span>Game speed</span>${[1,1.7,3].map((n,i)=>`<button data-speed="${n}" aria-pressed="${prefs.speed===n}">${['1×','1.7×','3×'][i]}</button>`).join('')}
@@ -339,14 +380,16 @@
 
   function help(back=modal==='menu',map=onMap()) {
     const rules=map?[
-      ['crown','Win the vale','Defeat every enemy commander, or occupy the opposing castle and hold it until your next turn. A game lasts up to 42 days.'],
-      ['wing','Ride out','Select a destination to travel as far as you can today. On touchscreens, tap again to set out. Cross the river at either bridge.'],
-      ['shield','Enter town','Choose Town to ride home. Build or expand once a day, spend gold on troops and replenish mana. New troops arrive each week.'],
+      ['crown','Last banner standing',`A banner falls when it has no towns and no field commanders left. The day limit is ${world?W.limit(world):42}.`],
+      ['wing','Ride out','Choose a destination to travel. Tap twice on touchscreens. Drag larger maps, zoom with the wheel and click the overview to jump.'],
+      ['crown','Capture towns','Enter a town to claim it. Defeat any guards first. You keep its buildings and recruit its local troops. Independent towns stay unchanged until claimed. Each town earns 500 gold a day.'],
+      ['shield','Manage town','Open Town from anywhere. Build or expand once per town each day. Troops restock weekly. Ride home to refill mana and move troops between a commander and four garrison slots.'],
       ['star','Hire commanders','Open the Command hall in town. Each hire brings troops and moves independently. Use the small portraits to switch commanders.'],
-      ['link','Transfer troops','Stand next to an allied commander and open your portrait. Choose Trade and move the sliders. Each leader must keep at least one troop.'],
+      ['link','Transfer troops','Select an adjacent friendly commander to trade. Move the sliders to divide each stack. Each leader must keep at least one troop.'],
       ['eye','Explore','Chests yield 550 gold. Mines add 250 per day until captured. A windmill grants 3 steps once per week. Fight shrine wardens for gold and a relic.'],
+      ['shield','Guarded rewards','Wild monsters stay at their post. Defeat them to claim the treasure, mine or town. Survivors guard the site until another challenger wins.'],
       ['sword','Start a battle','Choose a rival commander and ride to their position. Review both armies before engaging. Survivors and remaining mana carry over after combat.'],
-      ['hour','End your turn','End turn passes control for all your commanders. After both sides act, you collect income and each hero recovers 2 mana.']
+      ['hour','End your turn','End turn passes control for all your commanders. After everyone acts, you collect income and each hero recovers 2 mana.']
     ]:[
       ['hex','Take the field','Destroy every enemy stack. Each portrait in the turn order represents one stack. The number at its feet is the number of creatures still fighting.'],
       ['wing','Move','The gold marker shows the active stack. Choose a highlighted hex to move. Movement ends its turn unless it lands next to an enemy. Then strike or defend.'],
@@ -355,17 +398,18 @@
       ['shield','Guard and counter','Defend to take 40% less troop damage until your next turn. Most stacks retaliate once per round, at 75% power. Ranged attacks avoid retaliation.'],
       ['hour','Wait','Delay a turn until other stacks act. Waiting troops act in reverse order. The side that wins initiative ties changes each round. After 30 rounds, the battle is a draw.'],
       ['star','Cast a spell','Your commander may spend mana once per round. Casting leaves the active troop free to act. In quick battles you start with 15 mana. In the overworld, mana carries over.'],
+      ['left','Retreat','On your turn in an overworld battle, withdraw your commander to the Command hall. Each surviving stack keeps 75%, rounded to the nearest troop. Any town garrison stays to fight.'],
       ['eye','Inspect','Select any portrait, right-click a troop, or select a friendly stack to see its abilities and current status.']
     ];
     show('help','Field manual','How to play',`<div class="rule-grid">${rules.map(([i,t,desc])=>`<section><h3>${icon(i)}${t}</h3><p>${desc}</p></section>`).join('')}</div>
-      <p class="keyboard">${map?'T &nbsp;Town &nbsp;·&nbsp; E &nbsp;End turn &nbsp;·&nbsp; I &nbsp;Commander':'S &nbsp;Spells &nbsp;·&nbsp; W &nbsp;Wait &nbsp;·&nbsp; D &nbsp;Defend &nbsp;·&nbsp; I &nbsp;Inspect'} &nbsp;·&nbsp; L &nbsp;Log &nbsp;·&nbsp; M &nbsp;Sound &nbsp;·&nbsp; Esc &nbsp;Menu</p>
+      <p class="keyboard">${map?'T &nbsp;Town &nbsp;·&nbsp; E &nbsp;End turn &nbsp;·&nbsp; I &nbsp;Commander':'S &nbsp;Spells &nbsp;·&nbsp; W &nbsp;Wait &nbsp;·&nbsp; D &nbsp;Defend &nbsp;·&nbsp; R &nbsp;Retreat &nbsp;·&nbsp; I &nbsp;Inspect'} &nbsp;·&nbsp; L &nbsp;Log &nbsp;·&nbsp; M &nbsp;Sound &nbsp;·&nbsp; Esc &nbsp;Menu</p>
       <div class="actions">${btn(map?'battle-help':'map-help',map?'Battle rules':'Overworld rules')}${btn(back?'menu':'close',back?'Back to menu':onMap()?'Return to map':'Return to battle','primary')}</div>`,{wide:true});
   }
   function log() {
     const fromMenu=modal==='menu',map=onMap(),done=finished();
     const rows=[...(map?world:s).history].reverse();
     const key=map?'day':'round';
-    show('log',map?'The Shattered Vale':D.maps[s.config.map].name,map?'Adventure log':'Battle log',`
+    show('log',map?W.board(world).name:D.maps[s.config.map].name,map?'Adventure log':'Battle log',`
       <div class="log-list">${rows.length?rows.map((row,i)=>`${i===0||rows[i-1][key]!==row[key]?`<h3>${map?'Day':'Round'} ${row[key]}</h3>`:''}<p class="side${row.side}">${esc(row.text)}</p>`).join(''):`<p class="empty">${map?'The road awaits. Travels and discoveries will appear here.':'The armies stand ready. Battle events will appear here.'}</p>`}</div>
       <div class="actions">${btn(done?'results':fromMenu?'menu':'close',done?'Results':fromMenu?'Back to menu':map?'Return to map':'Return to battle','primary')}</div>`);
   }
@@ -375,7 +419,7 @@
     if(!u || !u.hp) return;
     const d=R.def(u);
     const extra=[A.status(u),R.protectedByGuard(s,u)&&'Shield wall',d.range && R.engaged(s,u)&&'Pinned'].filter(Boolean).join(' · ');
-    show('inspect',D.factions[u.side].name+' &nbsp;·&nbsp; '+d.role,d.name,`
+    show('inspect',troopBanner(u.side)+' &nbsp;·&nbsp; '+d.role,d.name,`
       <div class="inspect-art side${u.side}"><img src="assets/sprites/${d.key}.webp" alt="${d.name}"><span class="stack-n">×${R.count(u)}</span></div>
       <div class="inspect-health">${health(u)}</div>
       <div class="inspect-grid">${[['Health each',d.hp],['Damage each',d.damage],['Armor',d.armor+'%'],['Movement',d.speed],['Initiative',d.initiative],['Counters left',u.replies]].map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div>
@@ -387,19 +431,46 @@
     if(onMap()){
       const h=W.active(world,side);
       if(h) journey.details(h.id);
+      else if(side===world.side && canPlay()) M.goTown();
       return;
     }
-    const f=fighter(side),neutral=s.neutral===side;
+    const f=fighter(side),neutral=s.neutral===side||s.garrison===side;
     const army=s.units.filter(u=>u.side===side&&u.hp);
-    show('hero-details',(neutral?'Shrine':D.factions[side].name)+' &nbsp;·&nbsp; '+controller(side),f.name,`
+    show('hero-details',troopBanner(side)+' &nbsp;·&nbsp; '+controller(W.battleSeat(s,side)),f.name,`
       <img class="captain-art" src="${f.portrait}" alt="">
       <p class="emphasis"><i class="gem"></i> &nbsp; ${s.mana[side]} / ${s.capacity?.[side]??D.maxMana} mana</p>
-      <p>${neutral?'The wardens have no spellbook.':s.cast[side]?'A spell was cast this round.':s.mana[side]<3?'No spells affordable.':'May cast one spell this round.'}</p>
+      <p>${neutral?'These defenders have no spellbook.':s.cast[side]?'A spell was cast this round.':s.mana[side]<3?'No spells affordable.':'May cast one spell this round.'}</p>
       <div class="army-line">${army.map(u=>`<button data-inspect="${u.id}" title="${R.name(u)}" aria-label="Inspect ${R.name(u)}">${portrait(u)}<b>${R.count(u)}</b></button>`).join('')}</div>
       <div class="actions">${btn(!neutral&&canPlay()&&R.active(s)?.side===side?'book':'close',!neutral&&canPlay()&&R.active(s)?.side===side?'Spellbook':'Return to battle','primary')}</div>`,{small:true});
   }
+  const money=n=>n.toLocaleString('en-US')+' gold';
+  const force=counts=>counts.reduce((v,n)=>v+n,0);
+  function reviewRetreat(){
+    if(onMap()||!world||!canPlay())return;
+    const plan=W.retreatPlan(world,s);
+    if(!plan)return toast('Only a commander with surviving troops can retreat.');
+    const {survivors,troops,id,side,cost,reserve}=plan, captain=W.commanders[id];
+    const atRisk=world.encounter.fortified && world.encounter.attack!==plan.flank;
+    const consequence=force(reserve)?'Your town guard stays to defend the gates.':atRisk?
+      'The enemy will take this town.':
+      'Your opponent will hold the field.';
+    const homeless=W.towns(world,side).length<=(atRisk&&!force(reserve)?1:0);
+    const fatal=homeless&&W.party(world,side).length===1;
+    const offer=fatal?'You will lose your last field commander and have no towns left. This eliminates your banner.':
+      (homeless?'Claim a town, then rehire ':'Rehire ')+captain.name+' in the Command hall for '+money(cost)+'.';
+    show('retreat','Leave the battlefield','Retreat with '+captain.name+'?',`
+      <p class="intro">${consequence} <b>${offer}</b></p>
+      <div class="returning-army">
+        <div class="returning-label"><span>Troops</span><span>Now</span><span></span><span>Return</span></div>
+        ${survivors.map((n,i)=>n?`<div class="returning-stack">
+          <span>${portrait(W.unit(side,i))}${R.def(W.unit(side,i)).name}</span><b>${n}</b>${icon('arrow')}<b>${troops[i]}</b>
+        </div>`:'').join('')}
+      </div>
+      <p class="note">Desertion costs 25% of each surviving stack. Troops returning are rounded to the nearest whole unit. Mana and relics stay with your commander.</p>
+      <div class="actions">${btn('close','Keep fighting','primary')}${btn('withdraw','Retreat','danger')}</div>`,{small:true});
+  }
   function book() {
-    if(onMap()||!canPlay()||s.neutral===R.active(s).side) return;
+    if(onMap()||!canPlay()||s.neutral===R.active(s).side||s.garrison===R.active(s).side) return;
     const a=R.active(s), side=a.side;
     const line=s.cast[side]?'Already cast this round.':s.mana[side]<3?'You have too little mana left.':'One spell each round. Your troop still acts.';
     show('book',`${battlefieldName(side)} &nbsp; · &nbsp; ${s.mana[side]} / ${s.capacity?.[side]??D.maxMana} mana`,'Spellbook',`
@@ -418,28 +489,77 @@
   function segments(key,items) {
     return `<div class="segments">${items.map(([value,label])=>`<button data-choice="${key}" data-value="${value}" aria-pressed="${String(draft[key])===String(value)}">${label}</button>`).join('')}</div>`;
   }
+  const seatKey=()=>onlineLaunch?'onlineSeats':'localSeats';
+  function rosterSeats(map){
+    const primary=draft.human;
+    const list=draft[seatKey()]??(onlineLaunch||draft.mode==='hotseat'?[primary,primary===0?1:0]:[primary]);
+    return [...new Set([primary,...list.filter(i=>i>=0&&i<map.players)])];
+  }
+  function chooseSeats(map,n){
+    const order=[...new Set([...rosterSeats(map),...Array.from({length:map.players},(_,i)=>i)])];
+    draft[seatKey()]=order.slice(0,n);
+  }
   function setup(online=false) {
     onlineLaunch=online;
-    const noSide=draft.mode==='hotseat' && !online;
-    const label=online?'Create invite':draft.world?'Start adventure':draft.town?'Enter town':'Start battle';
-    show('setup','Bannerfall',online?'Private match':'New game',`
-      <div class="setup-form">
-        <div class="setting"><h3>Game</h3>${segments('world',[[true,'Overworld'],[false,'Quick battle']])}</div>
-        ${online?'<p class="intro">Choose the battlefield and your army. The other faction goes to your guest.</p>':
-          `<div class="setting"><h3>Opponent</h3>${segments('mode',[['solo','Computer'],['hotseat','Local player']])}</div>`}
+    const adventure=draft.world;
+    const map=W.mapFor(adventure?draft.realm:'vale');
+    if(draft.human>=map.players)draft.human%=2;
+    const many=map.players>2;
+    const humans=rosterSeats(map),n=humans.length;
+    const noSide=!many&&draft.mode==='hotseat'&&!online;
+    const label=online&&(!many||n>1)?'Create invite':adventure?'Start adventure':draft.town?'Enter town':'Start battle';
+    const maps=adventure?`<div class="realm-picker">
+      <h3>Adventure map</h3>
+      ${W.maps.map(m=>`<button class="realm-entry" data-choice="realm" data-value="${m.id}" aria-pressed="${map.id===m.id}">
+        <img src="${m.id==='vale'?'assets/world/valley.webp':'assets/terrain/'+m.id+'-map.webp'}" alt="">
+        <span><b>${m.name}</b><small>${m.players} players &nbsp; · &nbsp; ${m.cols} × ${m.rows}</small></span>
+      </button>`).join('')}
+      <p class="setup-note">${map.description}</p>
+    </div>`:'';
+    const seatGrid=many?`<div class="seat-count">
+      <h3>Human players</h3>
+      <select id="human-count" aria-label="Human players">${Array.from({length:map.players},(_,i)=>`<option value="${i+1}" ${n===i+1?'selected':''}>${i+1} human${i?'s':''}${i+1<map.players?' · '+(map.players-i-1)+' CPU':' · All human'}</option>`).join('')}</select>
+      </div>
+      <div class="seat-grid">
+        ${map.homes.map((_,i)=>{
+          const f=W.banner(i),chosen=draft.human===i,person=humans.includes(i);
+          return `<div class="seat-choice side${i} ${chosen?'mine':''}">
+            <button class="leader-choice" data-choice="human" data-value="${i}" aria-label="Play as ${f.name}" aria-pressed="${chosen}" title="Play as ${f.hero}">
+              <img src="${f.portrait}" alt=""><span><b>${f.name}</b><small>${f.hero}</small></span>
+            </button>
+            <button class="seat-toggle" data-seat="${i}" ${chosen?'disabled':''} aria-label="${f.name} human player" aria-pressed="${person}" title="${chosen?'Your banner':'Switch between human and computer'}">${chosen?'You':person?online?'Guest':'P'+(i+1):'CPU'}</button>
+          </div>`;
+        }).join('')}
+      </div>
+      <p class="setup-note">Choose your portrait. Switch other banners between ${online?'guests':'local players'} and the computer.</p>`:
+      `${online?'<p class="intro">Choose your banner. Your guest commands the other army.</p>':
+        `<div class="setting"><h3>Opponent</h3>${segments('mode',[['solo','Computer'],['hotseat','Local player']])}</div>`}
         <div class="factions ${noSide?'no-choice':''}">${D.factions.map((f,i)=>`
-          <button class="side${i}" data-choice="human" data-value="${i}" aria-pressed="${!noSide && draft.human===i}" ${noSide?'disabled':''}>
+          <button class="side${i}" data-choice="human" data-value="${i}" aria-pressed="${!noSide&&draft.human===i}" ${noSide?'disabled':''}>
             <img src="${f.portrait}" alt=""><span><b>${f.name}</b><small>${f.hero} · ${noSide?'P'+(i+1):draft.human===i?'You':online?'Guest':'CPU'}</small></span>
-            ${!noSide && draft.human===i?icon('check'):''}
-          </button>`).join('')}</div>
-        ${online||noSide?'':`<div class="setting"><h3>Difficulty</h3>${segments('difficulty',[['easy','Apprentice'],['normal','Veteran'],['hard','Master']])}</div>`}
-        ${draft.world?`<p class="setup-note centered adventure-intro">Ride across the Shattered Vale, build your town and hire commanders. Choose a battlefield for commander duels.</p>`:`
-        <div class="setting"><h3>Armies</h3>${segments('town',[[false,'Ready-made'],[true,'Build towns']])}</div>
-        <p class="setup-note">${draft.town?'Build up to four troop buildings, then recruit an army with 5,000 gold.':'Both sides deploy with six battle-ready stacks.'}</p>`}
-        <div class="maps">${Object.entries(D.maps).map(([id,m])=>`<button data-choice="map" data-value="${id}" aria-pressed="${draft.map===id}"><img src="assets/battlefields/${id}.webp" alt=""><span>${m.name}</span></button>`).join('')}</div>
-        <p class="setup-note centered">${D.maps[draft.map].description}</p>
+            ${!noSide&&draft.human===i?icon('check'):''}
+          </button>`).join('')}</div>`;
+    show('setup','Bannerfall',online?'Private match':'New game',`
+      <div class="setup-form ${adventure?'with-realms':''}">
+        <div class="setting play-type"><h3>Game</h3>${segments('world',[[true,'Overworld'],[false,'Quick battle']])}</div>
+        ${maps}
+        <div class="match-options">
+          ${seatGrid}
+          ${(many?n<map.players:!online&&!noSide)?`<div class="setting ai-level"><h3>Difficulty</h3>${segments('difficulty',[['easy','Apprentice'],['normal','Veteran'],['hard','Master']])}</div>`:''}
+          ${adventure?'':`<div class="setting"><h3>Armies</h3>${segments('town',[[false,'Ready-made'],[true,'Build towns']])}</div>
+          <p class="setup-note">${draft.town?'Build up to four troop buildings, then recruit an army with 5,000 gold.':'Both sides deploy with six battle-ready stacks.'}</p>`}
+          <h3>${adventure?'Duel battlefield':'Battlefield'}</h3>
+          <div class="maps">${Object.entries(D.maps).map(([id,m])=>`<button data-choice="map" data-value="${id}" aria-pressed="${draft.map===id}"><img src="assets/battlefields/${id}.webp" alt=""><span>${m.name}</span></button>`).join('')}</div>
+          <p class="setup-note centered">${D.maps[draft.map].description}</p>
+        </div>
       </div>
       <div class="actions">${btn('menu','Back')}${btn('start',label+' '+icon('arrow'),'primary')}</div>`,{wide:true});
+    const count=$('human-count');
+    if(count)count.onchange=()=>{
+      const top=panel.scrollTop;
+      chooseSeats(map,Number(count.value));setup(onlineLaunch);panel.scrollTop=top;
+      $('human-count').focus({preventScroll:true});
+    };
   }
   function resetTown() {
     townCleanup?.();townCleanup=null;town.hidden=true;
@@ -465,7 +585,11 @@
     });
   }
   function begin() {
-    const cfg={...draft,town:!draft.world && draft.town,first:draft.mode==='hotseat'?0:draft.human};
+    const map=W.mapFor(draft.world?draft.realm:'vale');
+    const many=map.players>2;
+    const humans=many?rosterSeats(map):onlineLaunch||draft.mode==='hotseat'?[0,1]:[draft.human];
+    const mode=humans.length>1?'hotseat':'solo';
+    const cfg={...draft,mode,humans,town:!draft.world&&draft.town,first:!many&&mode==='hotseat'?0:draft.human};
     if(onlineLaunch) {
       show('pending','Private match','Preparing invitation','<p class="intro">Connecting to the match host…</p>',{fixed:true,small:true});
       const options={...cfg,mode:'online',first:cfg.human};
@@ -478,47 +602,93 @@
   }
   function endBattle() {
     auto=false;
-    const winner=(onMap()?world:s).winner;
-    const won=winner===humanSide()||config().mode==='hotseat';
-    audio.play(winner===2?'round':won?'victory':'defeat');
+    const outcome=world&&world.winner!==null?world:s;
+    const winner=outcome.winner;
+    const seat=outcome===world?winner:W.battleSeat(s,winner);
+    const won=seat===humanSide()||config().mode==='hotseat'&&humanSeat(seat);
+    audio.play(outcome.reason==='draw'?'round':won?'victory':'defeat');
     results();
   }
   function results() {
     if(!finished())return;
     const online=playingOnline(),map=onMap();
     const final=!world||world.winner!==null;
-    const result=world && final?world:s;
-    const winner=result.winner,draw=winner===2,local=config().mode==='hotseat';
-    const name=draw?'':final?D.factions[winner].name:battlefieldName(winner);
-    const title=draw?'Draw':local?name+' wins':winner===humanSide()?'Victory':'Defeat';
-    const shrine=world?.encounter?.kind==='shrine',attacker=world?.encounter?.side;
+    const result=world&&final?world:s;
+    const winner=result.winner,draw=result.reason==='draw',local=config().mode==='hotseat';
+    const name=draw?'':final?W.banner(winner).name:battlefieldName(winner);
+    const seat=final?winner:W.battleSeat(s,winner);
+    const spectator=!final&&!s.seats?.includes(humanSide());
+    const departure=!final&&!map&&s.reason==='retreat'?s.withdrawals.at(-1):null;
+    const title=departure?'Retreat':draw?'Draw':local||spectator?name+' wins':seat===humanSide()?'Victory':'Defeat';
+    const shrine=world?.encounter?.kind==='shrine',attacker=world?.encounter?.attack;
     let reason=draw?'The armies fought to a standstill.':name+' holds the field.';
-    if(result.reason==='concede') reason=name+' accepts the surrender.';
+    if(departure){
+      const officer=W.commanders[departure.id];
+      reason=`${officer.name} escaped with ${force(departure.troops)} troops after desertion. Rehire in the Command hall for ${money(officer.cost)}.`;
+      if(world.players[departure.side].defeated)reason=officer.name+' withdrew without a town to return to. The banner has fallen.';
+      if(!world.players[departure.side].defeated&&!W.towns(world,departure.side).length)reason+=' Claim a town first.';
+      if(world.encounter.kind==='monster')reason+=' The surviving guards still protect the site.';
+      else if(world.encounter.fortified && winner===attacker)reason+=' The enemy took the town.';
+    }else if(result.reason==='concede') reason=name+' accepts the surrender.';
     else if(world && final){
-      reason=draw?'Neither army secured the vale in 42 days.':world.reason==='siege'?
-        name+' secured the enemy town and won the vale.':name+' holds the vale. No opposing commander remains.';
+      reason=draw?`No banner prevailed within ${W.limit(world)} days.`:name+' holds the realm. No rival towns or field commanders remain.';
+    }else if(world?.encounter?.kind==='monster'&&!draw){
+      const guarded=W.siteAt(world,world.encounter.pos);
+      const prize=guarded?.kind==='town'?'claimed '+guarded.name+'.':guarded?.kind==='mine'?'claimed a mine worth 250 gold per day.':'collected the chest and 550 gold.';
+      reason=winner===attacker?battlefieldName(attacker)+' defeated the guards and '+prize:'The surviving guards still protect the site.';
     }else if(shrine&&!draw){
       reason=winner===attacker?battlefieldName(attacker)+' won a relic, 800 gold and 4 more maximum mana.':'The shrine stands. '+battlefieldName(attacker)+' fell in battle.';
-    }else if(world&&!draw) reason=battlefieldName(1-winner)+' fell. The remaining commanders fight on.';
-    const art=draw?'':final&&world?(W.active(world,winner)?W.leader(W.active(world,winner)).portrait:D.factions[winner].portrait):fighter(winner).portrait;
-    const label=map?`The Shattered Vale &nbsp; · &nbsp; Day ${Math.min(W.turnLimit,world.day)}`:`${D.maps[s.config.map].name} &nbsp; · &nbsp; Round ${s.round}`;
+    }else if(world&&!draw){
+      reason=world.encounter.fortified&&winner===attacker?
+        battlefieldName(attacker)+' took '+W.siteAt(world,world.encounter.pos).name+'.':
+        battlefieldName(1-winner)+' fell in battle.';
+    }
+    const art=draw?'':departure?W.commanders[departure.id].portrait:final&&world?(W.active(world,winner)?W.leader(W.active(world,winner)).portrait:W.banner(winner).portrait):fighter(winner).portrait;
+    const label=map?`${W.board(world).name} &nbsp; · &nbsp; Day ${world.day}`:`${D.maps[s.config.map].name} &nbsp; · &nbsp; Round ${s.round}`;
     const voted=online && packet.agreed?.[packet.you];
     show('results',label,title,`
       ${draw?'':`<img class="captain-art" src="${art}" alt="">`}
       <p class="intro">${reason}</p>
       ${map?'':`<div class="losses">${D.factions.map((f,i)=>{
-        const side=s.units.filter(u=>u.side===i),total=side.reduce((v,u)=>v+u.max/R.def(u).hp,0);
-        const remain=side.reduce((v,u)=>v+R.count(u),0);
-        return `<div class="side${i}"><b>${world?battlefieldName(i):f.name}</b><span>${remain} survived &nbsp;·&nbsp; ${total-remain} lost</span></div>`;
+        const side=s.units.filter(u=>u.side===i),left=s.withdrawals?.find(r=>r.flank===i);
+        const total=force(s.config.armies[i]);
+        const remain=left?force(left.troops)+(left.reserve.some(Boolean)?side.reduce((v,u)=>v+R.count(u),0):0):
+          side.reduce((v,u)=>v+R.count(u),0);
+        const label=left?W.commanders[left.id].name+(left.reserve.some(Boolean)?' & guard':''):world?battlefieldName(i):f.name;
+        return `<div class="side${i}"><b>${label}</b><span>${remain} survived &nbsp;·&nbsp; ${total-remain} lost</span></div>`;
       }).join('')}</div>`}
-      ${online && packet.agreed?.[1-packet.you]?'<p class="emphasis">Your opponent wants a rematch.</p>':''}
+      ${online&&packet.agreed?.some((ready,i)=>ready&&i!==packet.you)?'<p class="emphasis">Rematch votes · '+packet.agreed.filter(Boolean).length+' / '+packet.config.humans.length+'</p>':''}
       <div class="actions">${btn('log',map?'Adventure log':'Battle log')}${final?btn(online?'leave':'setup',online?'Leave':'New game')+btn('rematch',voted?'Waiting…':'Rematch','primary',voted):btn('return-map','Return to map','primary')}</div>`);
   }
 
+  function rosterGrid(rows,actionable=false){
+    return `<div class="banner-grid">${rows.map(({side,status,sub,action,disabled=false})=>{
+      const b=W.banner(side);
+      const tag=actionable?'button':'div';
+      return `<${tag} class="banner-row side${side}" ${actionable?'data-focus-seat="'+side+'"':''} ${disabled?'disabled':''}>
+        <img src="${b.portrait}" alt="">
+        <span><b>${side+1} · ${b.name}</b><small>${sub}</small></span>
+        <strong>${status}</strong>${action||''}</${tag}>`;
+    }).join('')}</div>`;
+  }
+  function standings(){
+    if(!onMap())return;
+    const map=W.board(world);
+    const rows=world.players.map((p,side)=>{
+      const count=W.party(world,side).length;
+      return {side,status:p.defeated?'Fallen':world.side===side?'Turn':controller(side),
+        sub:p.defeated?'Eliminated':count+' commander'+(count===1?'':'s')+' · '+W.towns(world,side).length+' towns',
+        disabled:p.defeated};
+    });
+    show('standings',`Day ${world.day} of ${W.limit(world)}`,map.name,`
+      <p class="intro">Select a banner to find its town or remaining commander. The last banner standing wins.</p>
+      ${rosterGrid(rows,true)}
+      <div class="actions">${btn('close','Return to map','primary')}</div>`,{wide:true});
+  }
   function host() {
     if(room?.isHost()) return setup(room.isDirect()?'code':true);
     show('hosting','Online play','Private match',`
-      <p class="intro">Invite a friend with a private link. Keep both game tabs open while you play.</p>
+      <p class="intro">Invite a friend with a private link. On larger maps, mix guests and computer players. Keep the host tab open while you play.</p>
       <div class="actions">${btn('host-code',icon('crown')+' Host a match','primary')}</div>
       <form id="join-form">
         <label for="match-code">Join a friend</label>
@@ -553,15 +723,15 @@
   function inviteControls(value) {
     const url=room.inviteURL(value);
     return `<input readonly class="invite-link" aria-label="Private match link" value="${esc(url)}">
-      <p class="note">${room.isDirect()?'Keep this tab open. You can also send the code to a player who already has Bannerfall.':'Keep the host window open. Only the first browser to join gets the second seat.'}</p>
+      <p class="note">${room.isDirect()?'Keep this tab open. You can also send the code to a player who already has Bannerfall.':'Keep the host window open. Each guest joins with a separate browser.'}</p>
       <div class="actions">${packet.phase==='waiting'?btn('cancel-room','Cancel match'):btn('close','Back to game')}${room.isDirect()?btn('copy-code','Copy code'):''}${btn('copy',icon('link')+' Copy link','primary')}</div>`;
   }
   function hostGuide() {
     show('hosting','Online play','Invite by link',`
       <div class="instructions">
         <p><b>1.</b> On your Windows PC, open <strong>Host Private Match.cmd</strong> in the Bannerfall folder.</p>
-        <p><b>2.</b> In the browser it opens, choose a battlefield and create an invite. Send the one-use link to your opponent.</p>
-        <p><b>3.</b> Keep the hosting window open while you play. Your guest only needs a browser.</p>
+        <p><b>2.</b> In the browser it opens, choose a battlefield and create an invite. Share the link with the invited players.</p>
+        <p><b>3.</b> Keep the hosting window open while you play. Guests only need a browser.</p>
       </div>
       <p class="note">The launcher downloads its hosting tools on first use. Cloudflare provides a temporary address. Closing the host ends the session.</p>
       <div class="actions">${btn('host','Back to private match','primary')}</div>`);
@@ -571,7 +741,8 @@
     control.hidden=!playingOnline();
     if(!playingOnline()) return;
     control.classList.toggle('warn',!connected||!packet.peer);
-    control.textContent=!connected?'Reconnecting…':packet.peer?'●  Private match':'Opponent away';
+    control.textContent=!connected?'Reconnecting…':packet.seats?.length>2?
+      packet.seats.filter(v=>v==='connected').length+' / '+packet.config.humans.length+' online':packet.peer?'●  Private match':'Opponent away';
   }
   function connectionError(message) {
     show('net-error','Private match','Connection interrupted',`<p class="intro">${esc(message)}</p>
@@ -582,8 +753,38 @@
     const {config,phase,you}=packet;
     const code=room.isDirect();
     const type=code?'code':'link';
-    const faction=D.factions[you];
-    const desc=`<p class="menu-sub">${D.maps[config.map].name} · ${config.world?'Overworld':config.town?'Town armies':'Ready-made armies'}</p>`;
+    const faction=W.banner(you);
+    const large=packet.seats?.length>2;
+    const desc=`<p class="menu-sub">${config.world?W.mapFor(config.realm).name:D.maps[config.map].name} · ${config.world?large?packet.seats.length+' banners':'Overworld':config.town?'Town armies':'Ready-made armies'}</p>`;
+    if(large){
+      const name={cpu:'CPU',open:'Open',connected:'Online',away:'Away'};
+      const waiting=phase==='waiting',owner=room.isHost();
+      const table=rosterGrid(packet.seats.map((state,side)=>{
+        const replace=owner&&!waiting&&state==='away'&&side!==you;
+        return {side,status:side===you&&phase!=='invite'?'You':name[state],
+          sub:packet.host===side?'Host':W.banner(side).hero,
+          action:replace?`<div class="seat-rescue">${packet.url?'':`<button data-do="reinvite" data-replace="${side}">Invite</button>`}<button data-do="computer" data-replace="${side}">CPU</button></div>`:''};
+      }));
+      if(phase==='invite'){
+        const available=packet.seats.map((v,i)=>v==='open'?i:null).filter(i=>i!==null);
+        show('invite','You are invited','Choose a banner',`${desc}
+          <div class="seat-grid">${available.map(i=>`<button class="seat-choice join-seat side${i}" data-do="join" data-join="${i}">
+            <img src="${W.banner(i).portrait}" alt=""><span><b>${W.banner(i).name}</b><small>${W.banner(i).hero}</small></span>${icon('arrow')}</button>`).join('')}</div>
+          <p class="note">Your seat stays with this browser. Simultaneous arrivals take the next available banner.</p>
+          <div class="actions">${btn('offline','Cancel')}</div>`,{fixed:true});
+      }else if(waiting){
+        const free=packet.seats.filter(v=>v==='open').length;
+        show('waiting','Private match',owner?'Invite players':'Waiting for players',`${desc}${table}
+          <p class="intro">${owner?'Share the same link with your guests.':'You command '+faction.name+'.'} The match begins when all ${config.humans.length} human seats are filled.</p>
+          ${owner?inviteControls(packet.url)+`<div class="actions">${btn('start-early',`Start now · Fill ${free} seat${free>1?'s':''} with CPU`)}</div>`:
+            `<div class="actions">${btn('leave','Leave lobby')}</div>`}`,{fixed:true,wide:true});
+      }else{
+        show('room','Private match','Players',`${desc}${table}
+          <p class="note">Refresh in this browser to reconnect. The host can replace a disconnected guest or assign a computer to their banner.</p>
+          ${owner&&packet.url?inviteControls(packet.url):`<div class="actions">${btn('confirm-leave','Leave match')}${btn('close','Back to game','primary')}</div>`}`,{wide:true});
+      }
+      return;
+    }
     if(phase==='invite') {
       show('invite','You are invited','Join private match',`${desc}
         <img class="captain-art" src="${faction.portrait}" alt="">
@@ -611,7 +812,7 @@
     }
   }
   function confirmLeave() {
-    show('leaving','Private match','Leave the match?',`<p class="intro">This closes the match for both players.</p><div class="actions">${btn('room','Stay')}${btn('leave','Leave match','danger')}</div>`,{fixed:true,small:true});
+    show('leaving','Private match','Leave the match?',`<p class="intro">${room.isHost()||packet.seats.length===2?'This closes the match for all players.':'A computer will take over your banner. The other players can continue.'}</p><div class="actions">${btn('room','Stay')}${btn('leave','Leave match','danger')}</div>`,{fixed:true,small:true});
   }
   function returnLocal(message) {
     room?.disconnect();
@@ -643,7 +844,7 @@
     const preserveTown=!town.hidden && !changed && next.phase==='world' && next.world?.side===next.you;
     if(!preserveTown) resetTown();
     musterKey='';
-    if(crossed || modal==='reinvite' && next.peer || modal==='pending' || modal==='net-error') closePanel(false);
+    if(crossed || modal==='reinvite'&&!next.url || modal==='pending' || modal==='net-error') closePanel(false);
     if(changed) spell=null;
     s=next.state;world=next.world;
     busy=false;
@@ -659,18 +860,24 @@
     draw();
     if(preserveTown) audio.setScene('town');
     if(finished()) results();
-    else if(first) announce('Match joined · '+D.factions[next.you].name,1650);
+    else if(first) announce('Match joined · '+W.banner(next.you).name,1650);
     else if(advanced && isHuman()) audio.play('turn');
+    waitForTurn();
   }
   function connect(createOptions,accept=false) {
     if(!room?.available()) return waitForTurn();
     show('pending','Private match','Connecting','<p class="intro">Checking your seat…</p>',{small:true,fixed:true});
-    room.connect({onPacket,onStatus(ok,peer){
+    room.connect({onPacket,onStatus(ok,peer,seats){
+      const resumed=!connected&&ok;
       connected=ok;
+      if(packet&&seats&&String(packet.seats)!==String(seats)){
+        packet.seats=seats;
+        if(modal==='room'&&seats.length>2)roomInfo();
+      }
       if(packet && typeof peer==='boolean') packet.peer=peer;
-      setConnection();
+      setConnection();if(resumed&&playingOnline())waitForTurn();
     },onClosed:()=>returnLocal('The private match has ended.')},createOptions).then(()=>{
-      if(accept && packet?.phase==='invite')return room.join();
+      if(accept&&packet?.phase==='invite'&&packet.seats.length===2)return room.join();
     }).catch(e=>connectionError(e.message));
   }
 
@@ -686,6 +893,9 @@
       case 'help':help();break;
       case 'map-help':help(false,true);break;
       case 'battle-help':help(false,false);break;
+      case 'standings':standings();break;
+      case 'ride':if(onMap()&&canPlay()){closePanel(false);M.rideHome();}break;
+      case 'rehire':pickTown(false,true);break;
       case 'visit':if(onMap()&&canPlay()){closePanel(false);M.goTown();}break;
       case 'end':if(onMap()&&canPlay())worldCommand({type:'end'});break;
       case 'return-map':resumeMap();break;
@@ -699,6 +909,8 @@
       case 'sound':prefs.sound=!prefs.sound;usePrefs();if(prefs.sound) audio.play('click');break;
       case 'book':if(spell) cancelSpell();else book();break;
       case 'cancel-spell':cancelSpell();break;
+      case 'retreat':reviewRetreat();break;
+      case 'withdraw':if(modal==='retreat'&&canPlay()){closePanel(false);perform({type:'retreat'});}break;
       case 'wait':case 'defend':if(canPlay()) perform({type:action});break;
       case 'auto':auto=!auto;closePanel(false);spell=null;draw();waitForTurn();break;
       case 'fullscreen':
@@ -710,7 +922,7 @@
       case 'results':results();break;
       case 'rematch':
         if(playingOnline()) room.send('rematch').catch(e=>connectionError(e.message));
-        else start({...config(),first:1-config().first});
+        else start({...config(),first:(config().first+1)%(world?.players.length||2)});
         break;
       case 'host':host();break;
       case 'host-code':setup('code');break;
@@ -718,9 +930,11 @@
       case 'room':roomInfo();break;
       case 'retry':connect();break;
       case 'offline':returnLocal();break;
+      case 'start-early':room.send('start').catch(e=>toast(e.message));break;
+      case 'computer':room.send('computer',{seat:Number(el.dataset.replace)}).then(()=>{if(modal==='room')roomInfo();}).catch(e=>toast(e.message));break;
       case 'join':
         el.disabled=true;el.textContent='Joining…';
-        room.join().catch(e=>connectionError(e.message));break;
+        room.join(el.dataset.join===undefined?undefined:Number(el.dataset.join)).catch(e=>connectionError(e.message));break;
       case 'copy-code':case 'copy':{
         const input=panel.querySelector('input');
         const code=action==='copy-code';
@@ -732,14 +946,14 @@
         break;
       }
       case 'reinvite':
-        room.replaceGuest().then(url=>{
+        room.replaceGuest(el.dataset.replace===undefined?undefined:Number(el.dataset.replace)).then(url=>{
           show('reinvite','Private match','Replacement invite',`<p class="intro">The old guest session is closed. Share this link to resume from the current turn.</p>${inviteControls(url)}`);
         }).catch(e=>connectionError(e.message));break;
       case 'confirm-leave':confirmLeave();break;
       case 'leave':case 'cancel-room':
         room.send('leave').catch(e=>connectionError(e.message));break;
-      case 'surrender':show('surrender','Private match','Concede match?',`<p class="intro">Your opponent will win the entire match.</p><div class="actions">${btn('close','Keep playing')}${btn('concede','Concede','danger')}</div>`,{small:true});break;
-      case 'concede':room.send('concede').catch(e=>connectionError(e.message));break;
+      case 'surrender':show('surrender','Private match','Concede match?',`<p class="intro">${packet.seats.length>2?'Your banner and its commanders will withdraw. Other banners remain in play.':'Your opponent will win the match.'}</p><div class="actions">${btn('close','Keep playing')}${btn('concede','Concede','danger')}</div>`,{small:true});break;
+      case 'concede':closePanel(false);room.send('concede').catch(e=>connectionError(e.message));break;
     }
   }
 
@@ -769,8 +983,23 @@
       prefs.speed=Number(data.speed);usePrefs();
       for(const el of panel.querySelectorAll('[data-speed]')) el.setAttribute('aria-pressed',el===button);
     }
+    if(data.focusSeat!==undefined&&onMap()){
+      closePanel();M.center(W.home(world,Number(data.focusSeat))??W.active(world,Number(data.focusSeat))?.pos,true);
+    }
+    if(data.seat!==undefined){
+      const side=Number(data.seat),list=rosterSeats(W.mapFor(draft.realm)),top=panel.scrollTop;
+      draft[seatKey()]=list.includes(side)?list.filter(i=>i!==side):[...list,side];
+      setup(onlineLaunch);panel.scrollTop=top;
+      panel.querySelector('[data-seat="'+side+'"]')?.focus({preventScroll:true});
+    }
     if(data.choice) {
       const key=data.choice,value=data.value;
+      if(key==='human'&&draft.world&&W.mapFor(draft.realm).players>2){
+        const side=Number(value),list=rosterSeats(W.mapFor(draft.realm));
+        if(!list.includes(side))draft[seatKey()]=list.map(i=>i===draft.human?side:i);
+        else draft[seatKey()]=list;
+      }
+      if(key==='mode')draft.localSeats=null;
       draft[key]=key==='human'?Number(value):['town','world'].includes(key)?value==='true':value;
       const top=panel.scrollTop;
       setup(onlineLaunch);
@@ -788,7 +1017,11 @@
     audio.unlock();
     if(panel.open||busy) return;
     const key=e.key.toLowerCase();
-    const actions={...(onMap()?{e:'end',t:'visit'}:{s:'book',w:'wait',d:'defend'}),m:'sound',l:'log','?':'help',escape:spell?'cancel-spell':'menu'};
+    if(onMap()&&world.players.length>2){
+      if(key==='home'){e.preventDefault();root.BannerAtlas.focus();return;}
+      if(['+','=','-'].includes(key)){e.preventDefault();root.BannerAtlas.zoom(key==='-'?-1:1);return;}
+    }
+    const actions={...(onMap()?{e:'end',t:'visit',h:'ride'}:{s:'book',w:'wait',d:'defend',r:'retreat'}),m:'sound',l:'log','?':'help',escape:spell?'cancel-spell':'menu'};
     if(key==='i' && onMap()) return hero(config().mode==='hotseat'?world.side:humanSide());
     if(key==='i' && R.active(s)) return inspect(R.active(s).id);
     if(Object.hasOwn(actions,key)) {e.preventDefault();act(actions[key]);}
@@ -798,7 +1031,7 @@
     if(el && e.pointerType!=='touch') F.inspectOrder(s.units[Number(el.dataset.inspect)],el);
   });
   $('queue').addEventListener('pointerleave',F.clear);
-  const extraHint={book:'Cast one commander spell per round',wait:'Act later in this round, after other stacks',defend:'Take 40% less troop damage until your next turn'};
+  const extraHint={retreat:'Review desertion and rehire cost before retreating',book:'Cast one commander spell per round',wait:'Act later in this round, after other stacks',defend:'Take 40% less troop damage until your next turn'};
   $('commands').addEventListener('pointerover',e=>{
     const key=e.target.closest('[data-do]')?.dataset.do;
     if(extraHint[key] && !busy && e.pointerType!=='touch') $('hint').textContent=extraHint[key];
@@ -807,7 +1040,7 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) waitForTurn();});
   F.setup({command:perform,inspect,toast,busy:()=>busy,cancelSpell});
   const journey=root.BannerJourney.create({show,btn,panel,world:()=>world,allowed:canPlay,commit:worldCommand,close:closePanel,controller});
-  M.setup({busy:()=>busy,command:worldCommand,visit:visitTown,toast,...journey});
+  M.setup({busy:()=>busy,command:worldCommand,visit:visitTown,pickTown,toast,...journey});
   usePrefs();load(!directBattle);draw();
   if(room.landingCode()&&!room.available())openInvitation(room.landingCode());
   else connect();

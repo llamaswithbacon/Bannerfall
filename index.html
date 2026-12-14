@@ -8,24 +8,28 @@
   <title>Bannerfall · Fantasy Skirmish</title>
   <link rel="icon" href="assets/icons/defend.webp">
   <link rel="preload" href="assets/world/valley.webp" as="image">
-  <link rel="stylesheet" href="src/game.css">
-  <link rel="stylesheet" href="src/world.css">
-  <link rel="stylesheet" href="src/panels.css">
-  <link rel="stylesheet" href="src/town.css">
-  <script defer src="src/data.js"></script>
-  <script defer src="src/engine.js"></script>
-  <script defer src="src/ai.js"></script>
-  <script defer src="src/audio.js"></script>
-  <script defer src="src/town.js"></script>
-  <script defer src="src/world.js"></script>
-  <script defer src="src/session.js"></script>
-  <script defer src="src/direct.js"></script>
-  <script defer src="src/online.js"></script>
-  <script defer src="src/art.js"></script>
-  <script defer src="src/field.js"></script>
-  <script defer src="src/map-view.js"></script>
-  <script defer src="src/adventure-ui.js"></script>
-  <script defer src="src/game.js"></script>
+  <link rel="stylesheet" href="src/game.css?v=realms1">
+  <link rel="stylesheet" href="src/world.css?v=realms1">
+  <link rel="stylesheet" href="src/panels.css?v=realms1">
+  <link rel="stylesheet" href="src/scouting.css?v=realms1">
+  <link rel="stylesheet" href="src/town.css?v=realms1">
+  <script defer src="src/data.js?v=realms1"></script>
+  <script defer src="src/engine.js?v=realms1"></script>
+  <script defer src="src/ai.js?v=realms1"></script>
+  <script defer src="src/audio.js?v=realms1"></script>
+  <script defer src="src/town.js?v=realms1"></script>
+  <script defer src="src/realms.js?v=realms1"></script>
+  <script defer src="src/strategy.js?v=realms1"></script>
+  <script defer src="src/world.js?v=realms1"></script>
+  <script defer src="src/session.js?v=realms1"></script>
+  <script defer src="src/direct.js?v=realms1"></script>
+  <script defer src="src/online.js?v=realms1"></script>
+  <script defer src="src/art.js?v=realms1"></script>
+  <script defer src="src/field.js?v=realms1"></script>
+  <script defer src="src/atlas.js?v=realms1"></script>
+  <script defer src="src/map-view.js?v=realms1"></script>
+  <script defer src="src/adventure-ui.js?v=realms1"></script>
+  <script defer src="src/game.js?v=realms1"></script>
 </head>
 <body>
   <main id="game" aria-label="Bannerfall skirmish">
@@ -35,6 +39,7 @@
       <div id="motes" aria-hidden="true"></div>
       <div id="world-view" hidden>
         <div id="map-plane" role="group" aria-label="Adventure map">
+          <div id="terrain" aria-hidden="true"></div>
           <div class="water-glints" aria-hidden="true"></div>
           <svg id="trail" viewBox="0 0 2500 1600" preserveAspectRatio="none" aria-hidden="true"></svg>
           <div id="points"></div>
@@ -43,6 +48,19 @@
           <div class="map-shade"></div>
         </div>
       </div>
+      <section id="atlas" aria-label="Map navigation" hidden>
+        <button id="fold-map" aria-expanded="true" aria-controls="overview" title="Hide map" aria-label="Hide map">⌄</button>
+        <button id="overview" aria-label="Jump to a position on the map" title="Click to move the view">
+          <canvas id="mini-map" width="420" height="240"></canvas>
+          <span id="map-window"></span>
+        </button>
+        <div class="atlas-row">
+          <button id="zoom-out" title="Zoom out (−)" aria-label="Zoom out">−</button>
+          <button id="find-hero" title="Center commander (Home)" aria-label="Center commander" data-icon="eye"></button>
+          <button id="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+          <button id="standings" data-do="standings" title="View banners and jump to towns" aria-label="View banners and jump to towns"></button>
+        </div>
+      </section>
       <header class="battle-header">
         <button id="hero0" class="hero side0" data-hero="0"></button>
         <div class="top-control">
@@ -82,6 +100,7 @@
         <button data-do="book" class="command" aria-keyshortcuts="S" title="Open spellbook (S)"><img draggable="false" src="assets/icons/book.webp" alt=""><span>Spells</span></button>
         <button data-do="wait" class="command" aria-keyshortcuts="W" title="Act later this round (W)"><img draggable="false" src="assets/icons/wait.webp" alt=""><span>Wait</span></button>
         <button data-do="defend" class="command" aria-keyshortcuts="D" title="Reduce damage until next turn (D)"><img draggable="false" src="assets/icons/defend.webp" alt=""><span>Defend</span></button>
+        <button data-do="retreat" class="command" aria-keyshortcuts="R" title="Review retreat (R)" hidden><img draggable="false" src="assets/icons/retreat.svg" alt=""><span>Retreat</span></button>
       </div>
     </footer>
     <footer id="world-bar" hidden>
@@ -97,6 +116,7 @@
       </section>
       <div class="map-orders">
         <button id="go-town" class="command" data-do="visit"><img alt="" src="assets/world/dawn.webp"><span>Town</span></button>
+        <button id="ride-home" class="command" data-do="ride" title="Ride to your town (H)"><img alt="" src="assets/world/elara0.webp"><span>Ride home</span></button>
         <button id="end-day" class="command" data-do="end"><img alt="" src="assets/icons/wait.webp"><span>End turn</span></button>
       </div>
     </footer>

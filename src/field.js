@@ -97,11 +97,13 @@
     const el=document.createElement('button');
     el.className=`troop side${u.side}`;
     el.dataset.id=u.id;
+    el.dataset.unit=identity(u);
     el.innerHTML=`<span class="ring"></span><span class="pointer"></span>
       <span class="piece">${[['sprites','idle'],['march','march'],['action','action']].map(([folder,pose])=>
         `<img class="${pose}" alt="" draggable="false" src="${artPath(folder,u)}">`).join('')}</span>
       <span class="count"><b></b><i></i></span><span class="buffs"></span><span class="hit-area"></span>`;
     el.style.setProperty('--size',d.size);
+    if((u.faction===2?1:u.faction??u.side)!==u.side) el.style.setProperty('--native-facing','-1');
     troops.append(el);
     nodes.set(u.id,el);
     return el;
@@ -116,18 +118,22 @@
     el.style.zIndex=R.row(pos)*2+2;
     el.dataset.cell=pos;
   }
+  // A unit id only names a stack within one battle. Mixed overworld fields can
+  // hold more than twelve stacks, so drop pieces that no longer match a living
+  // unit of the same flank, tradition and role before drawing.
+  const identity=u=>`${u.side}:${u.faction??u.side}:${u.slot}`;
   function rebuildTroops() {
+    for (const [id,el] of nodes) {
+      const u=s.units[id];
+      if(!u || u.id!==id || !u.hp || el.dataset.unit!==identity(u)) {el.remove();nodes.delete(id);}
+    }
     for (const u of s.units) {
-      if (!u.hp) {
-        nodes.get(u.id)?.remove();
-        nodes.delete(u.id);
-        continue;
-      }
+      if (!u.hp) continue;
       const el=nodes.get(u.id)||piece(u);
       const ally=Boolean(spell && targets.has(u.id) && a.side===u.side);
       const enemy=Boolean(a && u.side!==a.side && (spell?targets.has(u.id):legal.attacks.has(u.id)));
       el.className=`troop side${u.side}${u===a?' current':''}${ally?' spell-target legal':''}${enemy?' enemy-target legal':''}`;
-      el.setAttribute('aria-label',`${R.count(u)} ${R.name(u)}, ${D.factions[u.side].name}, ${u.hp} health${enemy?', attackable':''}`);
+      el.setAttribute('aria-label',`${R.count(u)} ${R.name(u)}, ${s.names?.[u.side]||D.factions[u.side].name}, ${u.hp} health${enemy?', attackable':''}`);
       el.style.removeProperty('--facing');
       el.querySelector('.buffs').outerHTML = markers(u);
       placePiece(el,u.pos);
@@ -356,6 +362,7 @@
     burst(t.pos);
     play(hp?'hit':'death',t.pos);
     floating(t.pos,`−${amount}${kills?`<small>−${kills} ${R.name(t)}</small>`:''}`,'damage');
+    if(!el) return;
     updateBadge(el,t);
     await animate(el.querySelector('.piece'),[
       {filter:'brightness(2.1)',translate:'0 0'},{filter:'brightness(1.25)',translate:(t.side===1?'7%':'-7%')+' 0'},
@@ -399,7 +406,7 @@
     if(k==='bolt') await impact(t,e.amount,-e.delta,e.hp);
     else {
       t.hp=e.hp;
-      updateBadge(el,t);
+      if(el) updateBadge(el,t);
       floating(t.pos,k==='mend'?`+${e.amount} HP`:D.spells[k].name,'positive');
     }
     await ring;

@@ -8,7 +8,7 @@ const {createSession,legalArmy} = require('../src/session.js');
 const MAX_BODY = 4096;
 const MIME={
   '.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8',
-  '.webp':'image/webp','.woff2':'font/woff2'
+  '.svg':'image/svg+xml','.webp':'image/webp','.woff2':'font/woff2'
 };
 function staticFiles() {
   const root=path.resolve(__dirname,'..'), files=new Map();
@@ -20,12 +20,12 @@ function staticFiles() {
   }
   for(const name of ['index.html','src/game.js','src/ai.js','src/engine.js','src/art.js','src/field.js',
     'src/data.js','src/game.css','src/panels.css','src/audio.js','src/online.js','src/town.css','src/town.js',
-    'src/world.js','src/session.js','src/direct.js','src/world.css','src/map-view.js','src/adventure-ui.js']) register(name);
-  for(const folder of ['action','battlefields','fonts','icons','march','portraits','sprites','towns','units','world']) {
+    'src/scouting.css','src/strategy.js','src/realms.js','src/world.js','src/session.js','src/direct.js','src/world.css','src/atlas.js','src/map-view.js','src/adventure-ui.js']) register(name);
+  for(const folder of ['action','battlefields','fonts','icons','march','portraits','sprites','towns','units','world','castles','buildings','terrain']) {
     const dir='assets/'+folder;
     if(!fs.lstatSync(path.join(root,dir)).isDirectory()) continue;
     for(const file of fs.readdirSync(path.join(root,dir))) {
-      if(/^[a-z0-9-]+\.(woff2|webp)$/.test(file)) register(dir+'/'+file);
+      if(/^[a-z0-9-]+\.(woff2|webp|svg)$/.test(file)) register(dir+'/'+file);
     }
   }
   files.set('',files.get('index.html'));
@@ -67,7 +67,7 @@ function createHost(opts={}) {
       });
       return;
     }
-    const entry=files.get(url);
+    const entry=files.get(url.replace(/\?v=[a-z0-9-]+$/i,''));
     if(!entry || !['GET','HEAD'].includes(req.method)) return json(res,{error:'Not found.'},404);
     res.writeHead(200,{'Content-Type':entry.type,'Content-Length':entry.size,
       'Cache-Control':url.startsWith('assets/')?'private, max-age=3600':'no-store'});

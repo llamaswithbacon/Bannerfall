@@ -27,7 +27,10 @@
   const rocks = Object.fromEntries(Object.entries(D.maps).map(([map, cfg]) =>
     [map, new Map(cfg.rocks.map(([c,r,name]) => [tile(c,r),name]))]));
   const start = [tile(2, 1), tile(0, 2), tile(1, 3), tile(2, 6), tile(0, 5), tile(1, 0)];
-  const def = u => D.units[u.side][u.slot];
+  // Battle flanks are always left/right. A realm may send the same army
+  // tradition to both flanks, irrespective of its seat on the world map.
+  const roster = faction => faction===2 ? D.monsters : D.units[faction];
+  const def = u => roster(u.faction ?? u.side)[u.slot];
   const name = u => def(u).name;
   const count = u => Math.ceil(u.hp / def(u).hp);
   const active = s => s.winner === null ? s.units[s.queue[0]] : null;
@@ -35,16 +38,52 @@
   const at = (s, pos) => s.units.find(u => u.hp > 0 && u.pos === pos);
   const engaged = (s, u, pos = u.pos) =>
     s.units.some(v => v.hp > 0 && v.side !== u.side && distance(pos, v.pos) === 1);
+  // Shield walls come from the troop definition, so a borrowed tradition or a
+  // wild pack only protects its neighbours when its own role grants the aura.
   const protectedByGuard = (s, u, pos = u.pos) =>
-    s.units.some(v => v.hp > 0 && v.slot === 0 && v.id !== u.id &&
+    s.units.some(v => v.hp > 0 && def(v).aura && v.id !== u.id &&
       v.side === u.side && distance(pos, v.pos) === 1);
   const armyCounts = () => D.units.map(a => a.map(d => d.count));
+  const validCount = n => Number.isInteger(n) && n >= 0 && n <= 999;
   function validArmies(armies) {
-    return Array.isArray(armies) && armies.length === 2 && armies.every(a =>
+    return Array.isArray(armies) && armies.length === 2 && Array.from(armies).every(a =>
       Array.isArray(a) && a.length === 6 && a.some(n => n > 0) &&
-      a.every(n => Number.isInteger(n) && n >= 0 && n <= 999));
+      Array.from(a).every(n => Number.isInteger(n) && n >= 0 && n <= 999));
+  }
+  // Overworld forces. Each flank sends 6 counts of its primary tradition, or
+  // 12 where indices 6 to 11 hold the opposite tradition for the same roles.
+  // Wild packs only field their own six creatures. A town can hold four
+  // garrison stacks beside a visiting six, so at most ten stacks may live.
+  const FORCE_LIMIT = 10;
+  const validFaction = f => f === 0 || f === 1 || f === 2;
+  function validForces(armies, factions = [0,1]) {
+    if (!Array.isArray(armies) || armies.length !== 2) return false;
+    if (!Array.isArray(factions) || factions.length !== 2 || !factions.every(validFaction)) return false;
+    return armies.every((a, side) => Array.isArray(a) &&
+      (a.length === 6 || (a.length === 12 && factions[side] !== 2)) &&
+      a.every(validCount) && a.some(n => n > 0) &&
+      a.filter(n => n > 0).length <= FORCE_LIMIT);
+  }
+  // Mixed stacks use free starting hexes first, then the nearest open
+  // ground on their own edge. The right flank uses the mirrored tiles.
+  const deployOrder = tiles.filter(t => x(t) <= 2.5).sort((a, b) =>
+    x(a) - x(b) || Math.abs(row(a) - 3) - Math.abs(row(b) - 3) || row(a) - row(b));
+  function deploy(units, map) {
+    for (const side of [0,1]) {
+      const own = units.filter(u => u.side === side);
+      const taken = new Set(own.filter(u => u.hp > 0 && u.rank < 6).map(u => u.pos));
+      for (const u of own.filter(u => u.rank >= 6)) {
+        const options = [start[u.slot], ...start, ...deployOrder, ...tiles]
+          .map(t => side ? mirror(t) : t);
+        const pos = options.find(t => !taken.has(t) && !rocks[map].has(t));
+        u.pos = pos;
+        taken.add(pos);
+      }
+    }
   }
   function create(options = {}) {
+    const factions = [0,1].map(side => validFaction(options.factions?.[side]) ? options.factions[side] : side);
+    const mixed = Boolean(options.world) && validForces(options.armies, factions);
     const config = {
       map: Object.hasOwn(D.maps, options.map) ? options.map : 'sungate',
       mode: ['solo', 'hotseat', 'online'].includes(options.mode) ? options.mode : 'solo',
@@ -52,16 +91,27 @@
       first: options.first === 1 ? 1 : 0,
       difficulty: ['easy', 'normal', 'hard'].includes(options.difficulty) ? options.difficulty : 'normal',
       seed: (options.seed >>> 0) || 1,
-      armies: validArmies(options.armies) ? options.armies.map(a => a.slice()) : armyCounts(),
+      armies: mixed || validArmies(options.armies) ? options.armies.map(a => Array.from(a)) : armyCounts(),
       town: Boolean(options.town)
     };
-    const units = D.units.flatMap((army, side) => army.map((d, slot) => {
-      const hp = d.hp * config.armies[side][slot];
+    config.factions = factions;
+    const unit = (side, faction, slot, rank, n) => {
+      const hp = roster(faction)[slot].hp * n;
       return {
-        id: side * 6 + slot, side, slot, hp, max: hp, pos: side ? mirror(start[slot]) : start[slot],
+        id: 0, side, faction, slot, rank, hp, max: hp, pos: side ? mirror(start[slot]) : start[slot],
         guard: false, waited: false, replies: 0, fury: 0, ward: 0
       };
-    }));
+    };
+    // Native stacks keep ids 0 to 11. Living borrowed stacks follow in order.
+    const units = factions.flatMap((faction, side) =>
+      roster(faction).map((d, slot) => unit(side, faction, slot, slot, config.armies[side][slot])));
+    for (const [side, army] of config.armies.entries()) {
+      for (let rank = 6; rank < army.length; rank++) {
+        if (army[rank] > 0) units.push(unit(side, 1 - factions[side], rank - 6, rank, army[rank]));
+      }
+    }
+    units.forEach((u, i) => { u.id = i; });
+    deploy(units, config.map);
     const s = {
       version: 1, config, units, round: 0, steps: 0, actions: 0, winner: null, reason: '',
       mana: [D.maxMana, D.maxMana], cast: [false,false], queue: [], history: []
@@ -73,7 +123,7 @@
   function initiative(s, round = s.round) {
     const first = (s.config.first + round - 1) % 2;
     return live(s).sort((a,b) => def(b).initiative - def(a).initiative ||
-      (a.side === first ? -1 : 1)).map(u => u.id);
+      (a.side !== b.side ? (a.side === first ? -1 : 1) : a.id - b.id)).map(u => u.id);
   }
   function beginRound(s) {
     s.round++;
@@ -198,6 +248,94 @@
     s.queue = [];
     s.steps = 0;
   }
+  // World rules have already removed the commander and accounted for all
+  // surviving field troops. Any troops belonging to the town keep fighting.
+  function withdraw(s,record) {
+    const {flank}=record,reserve=Array.isArray(record.reserve)?record.reserve:[];
+    const events=[{type:'retreat',side:flank}];
+    (s.withdrawals??=[]).push(record);
+    remember(s,flank,s.names[flank]+' withdrew to the command hall.');
+    if(!reserve.some(Boolean)){
+      s.actions++;
+      finish(s,1-flank,'retreat');
+      events.push({type:'end',winner:s.winner});
+      return events;
+    }
+    const former=active(s);
+    for(const u of s.units){
+      if(u.side!==flank)continue;
+      // Records may cover 6 or 12 ranks. Missing entries count as none.
+      const i=u.rank??u.slot,n=reserve[i]||0,health=def(u).hp;
+      // Keep any wound on the front surviving guard when the stack splits.
+      u.max=n*health;
+      u.hp=Math.min(u.max,Math.max(0,u.hp-(record.survivors?.[i]||0)*health));
+      if(!u.hp){u.guard=false;u.fury=0;u.ward=0;}
+    }
+    s.garrison=flank;s.mana[flank]=0;s.commanders[flank]=null;
+    s.names[flank]='Town guard';
+    return resolve(s,events,former.hp===0);
+  }
+  // Structural check for a stored combat snapshot. Accepts the original 6 by 2
+  // saves, which may lack ranks, unit factions and config.factions, as well as
+  // mixed overworld battles, retreats and finished fights.
+  const tileSet = new Set(tiles);
+  const whole = (n, lo = 0, hi = Infinity) => Number.isInteger(n) && n >= lo && n <= hi;
+  const flag = v => v === true || v === false;
+  function validBattleSave(s) {
+    try {
+      if (!s || typeof s !== 'object' || s.version !== 1) return false;
+      const c = s.config;
+      if (!c || typeof c !== 'object' || !Object.hasOwn(D.maps, c.map)) return false;
+      if (!['solo','hotseat','online'].includes(c.mode) || ![0,1].includes(c.human) || ![0,1].includes(c.first)) return false;
+      if (!['easy','normal','hard'].includes(c.difficulty) || !whole(c.seed, 1, 0xffffffff)) return false;
+      if (c.town !== undefined && !flag(c.town)) return false;
+      if (c.factions !== undefined && !(Array.isArray(c.factions) && c.factions.length === 2 &&
+        c.factions.every(validFaction))) return false;
+      const factions = c.factions ?? [0,1];
+      if (!validForces(c.armies, factions)) return false;
+      const expected = [];
+      for (const side of [0,1]) for (let rank = 0; rank < 6; rank++) expected.push({side, rank});
+      for (const side of [0,1]) for (let rank = 6; rank < c.armies[side].length; rank++) {
+        if (c.armies[side][rank] > 0) expected.push({side, rank});
+      }
+      if (!Array.isArray(s.units) || s.units.length !== expected.length) return false;
+      const spots = new Set();
+      for (const [i, u] of s.units.entries()) {
+        const {side, rank} = expected[i];
+        if (!u || typeof u !== 'object' || u.id !== i || u.side !== side || u.slot !== rank % 6) return false;
+        if (rank < 6 ? !(u.rank === undefined || u.rank === rank) : u.rank !== rank) return false;
+        const faction = rank < 6 ? factions[side] : 1 - factions[side];
+        if ((u.faction ?? u.side) !== faction) return false;
+        const health = def(u).hp;
+        if (!whole(u.max, 0, c.armies[side][rank] * health) || u.max % health) return false;
+        if (!whole(u.hp, 0, u.max) || !whole(u.pos) || !tileSet.has(u.pos)) return false;
+        if (!flag(u.guard) || !flag(u.waited) || !whole(u.replies, 0, 9) ||
+          !whole(u.fury, 0, 9) || !whole(u.ward, 0, 9)) return false;
+        if (u.hp > 0) {
+          if (rocks[c.map].has(u.pos) || spots.has(u.pos)) return false;
+          spots.add(u.pos);
+        }
+      }
+      if (![null,0,1,2].includes(s.winner) || typeof s.reason !== 'string') return false;
+      if (!whole(s.round, 1, LIMIT) || !whole(s.steps, 0, 6) || !whole(s.actions)) return false;
+      if (!Array.isArray(s.mana) || s.mana.length !== 2 || !s.mana.every(n => whole(n, 0, 999))) return false;
+      if (!Array.isArray(s.cast) || s.cast.length !== 2 || !s.cast.every(flag)) return false;
+      if (!Array.isArray(s.history) || !Array.isArray(s.queue)) return false;
+      if (new Set(s.queue).size !== s.queue.length ||
+        !s.queue.every(id => whole(id, 0, s.units.length - 1) && s.units[id].hp > 0)) return false;
+      for (const k of ['garrison','neutral']) if (s[k] !== undefined && ![0,1].includes(s[k])) return false;
+      if (s.withdrawals !== undefined && !(Array.isArray(s.withdrawals) && s.withdrawals.every(r =>
+        r && [0,1].includes(r.flank) && [r.reserve, r.survivors].every(a =>
+          Array.isArray(a) && a.length <= 12 && a.every(validCount))))) return false;
+      if (s.winner === null) {
+        if (!s.queue.length || [0,1].some(side => !s.units.some(u => u.side === side && u.hp > 0))) return false;
+        choices(s);
+      } else if (s.queue.length) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
   function resolve(s, events, advance = true) {
     s.actions++;
     s.queue = s.queue.filter(id => s.units[id].hp > 0);
@@ -307,8 +445,8 @@
 
   const api = {
     COLS, ROWS, LIMIT, tile, col, row, x, mirror, tiles, neighbors, distance, rocks, def, name, count,
-    active, live, at, engaged, protectedByGuard, armyCounts, validArmies, create, initiative, canWait,
-    paths, choices, preview, spellTargets, spellAmount, act
+    FORCE_LIMIT, active, live, at, engaged, protectedByGuard, roster, armyCounts, validArmies, validForces, create,
+    initiative, canWait, paths, choices, preview, spellTargets, spellAmount, withdraw, validBattleSave, act
   };
   root.BannerRules = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
