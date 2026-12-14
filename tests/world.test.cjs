@@ -223,7 +223,7 @@ test('slaying the last commander leaves a town holder alive until that town fall
   assert.equal(W.leaveBattle(w),false);
   assert.equal(W.validSave(w),true);
   assert.equal(end(w),null);
-  const draw=W.create({first:1});
+  const draw=W.create({first:1,dayLimit:W.turnLimit});
   for(let i=0;i<W.turnLimit;i++)day(draw);
   assert.equal(draw.winner,2);assert.equal(draw.day,42);
 });

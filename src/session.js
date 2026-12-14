@@ -54,15 +54,18 @@
       W.upgrade(m.world);
       if(m.world)m.world.config.human=m.ownerSide;
     }else if(match?.world)W.upgrade(match.world); // migrates older town economy in multi-seat saves
+    // Checkpoints from before the day option keep the limit they were playing under.
+    if(match?.config.world&&match.config.dayLimit===undefined)
+      match.config.dayLimit=match.world?.config.dayLimit??W.limit({players:{length:W.mapFor(match.config.realm).players}});
     function startMatch(config) {
       const world=config.world===true;
       const defaults=W.configure({...config,realm:world?config.realm:'vale',mode:'online'});
-      const {map,human:first,realm,difficulty}=defaults;
+      const {map,human:first,realm,difficulty,dayLimit}=defaults;
       const n=W.mapFor(realm).players;
       const humans=n===2?[0,1]:defaults.humans;
       match={
         id:secret(),game:1,ownerSide:first,guests:Array(n).fill(null),invite:secret(),
-        config:{map,realm,world,town:!world&&config.town===true,first,human:first,humans,difficulty,mode:'online'},
+        config:{map,realm,world,town:!world&&config.town===true,first,human:first,humans,difficulty,...world?{dayLimit}:{},mode:'online'},
         rev:1,phase:'waiting',state:null,world:null,events:[],sealed:[null,null],
         lastSeen:Array(n).fill(0),agreed:Array(n).fill(false)
       };

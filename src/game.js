@@ -15,7 +15,7 @@
   const prefs={sound:true,music:false,speed:1,grid:true,...storage.read('preferences')};
   const W=root.BannerWorld, M=root.BannerMap;
   const directBattle=location.hash==='#quick';
-  const draft={realm:'vale',localSeats:null,onlineSeats:null,mode:'solo',human:0,map:'sungate',difficulty:'normal',town:false,world:!directBattle};
+  const draft={realm:'vale',localSeats:null,onlineSeats:null,mode:'solo',human:0,map:'sungate',difficulty:'normal',town:false,world:!directBattle,dayLimit:0};
   let world=directBattle?null:W.create({seed:seed()});
   let s=world?null:R.create({seed:seed()}), spell=null, busy=false, auto=false, timer=null;
   let modal='',townCleanup=null,toastTimer,bannerTimer;
@@ -39,6 +39,15 @@
     if(!humanSeat(side))return 'CPU';
     return config().mode==='hotseat'?'P'+(side+1):side===humanSide()?'You':'P'+(side+1);
   }
+  const dayLimits=()=>W.dayLimits||[0,42,70,112];
+  function matchLimit(w,cfg=w?.config) {
+    if(w)return W.limit(w);
+    if(!cfg?.world)return Infinity;
+    return W.limit({config:cfg,players:{length:W.mapFor(cfg.realm).players}});
+  }
+  function limitLabel(cap) {
+    return Number.isFinite(cap)?cap+'-day limit':'No day limit';
+  }
   function save() {
     if(config().mode==='online'||playingOnline()) return;
     storage.put(world?'adventure-v2':'battle-v1',world?{world,state:s}:s);
@@ -57,7 +66,7 @@
         s=old;world=null;
       }
       const cfg=config();
-      Object.assign(draft,{realm:cfg.realm||draft.realm,localSeats:cfg.humans?.slice()||null,mode:cfg.mode,human:cfg.human,map:cfg.map,difficulty:cfg.difficulty,town:!!cfg.town,world:adventure});
+      Object.assign(draft,{realm:cfg.realm||draft.realm,localSeats:cfg.humans?.slice()||null,mode:cfg.mode,human:cfg.human,map:cfg.map,difficulty:cfg.difficulty,town:!!cfg.town,world:adventure,dayLimit:0});
       return true;
     } catch {return false;}
   }
@@ -112,7 +121,7 @@
       if(finished())results();else waitForTurn();
       return;
     }
-    draft.world=choice!=='quick';draft.town=false;
+    draft.world=choice!=='quick';draft.town=false;draft.dayLimit=0;
     if(choice==='private')host();else setup(false);
   });
   function waitForTurn() {
@@ -407,7 +416,7 @@
     const other=storage.read(world?'battle-v1':'adventure-v2');
     const title=map?W.board(world).name:D.maps[s.config.map].name;
     show('menu','Fantasy Skirmish','Bannerfall',`
-      <p class="menu-sub">${title} &nbsp; · &nbsp; ${online?'Private match':config().mode==='hotseat'?(world?.config.humans.length||2)+' local players':'Solo'}</p>
+      <p class="menu-sub">${title} &nbsp; · &nbsp; ${online?'Private match':config().mode==='hotseat'?(world?.config.humans.length||2)+' local players':'Solo'}${map?` &nbsp; · &nbsp; ${limitLabel(W.limit(world))}`:''}</p>
       <div class="menu-buttons">
         ${btn('close',map?'Return to map':ended?'View battlefield':'Resume battle','primary')}
         ${online?btn('room',icon('link')+' Match details'):`<div class="pair">${btn('setup','New game')}${btn(world?'quick':'adventure',world?'Quick battle':'Overworld')}</div>`}
@@ -422,8 +431,11 @@
   }
 
   function help(back=modal==='menu',map=onMap()) {
+    const cap=world?W.limit(world):null;
+    const limitRule=cap===null?'Adventure matches default to no day limit, or an optional 42, 70 or 112 day limit.':
+      Number.isFinite(cap)?`The day limit for this match is ${cap} days.`:'This match has no day limit.';
     const rules=map?[
-      ['crown','Last banner standing',`A banner falls when it has no towns and no field commanders left. The day limit is ${world?W.limit(world):42}.`],
+      ['crown','Last banner standing',`A banner falls when it has no towns and no field commanders left. ${limitRule}`],
       ['wing','Ride out','Choose a destination to travel. Tap twice on touchscreens. Drag larger maps, zoom with the wheel and click the overview to jump.'],
       ['crown','Capture towns','Enter a town to claim it. Defeat any guards first. You keep its buildings and recruit its local troops. Independent towns stay unchanged until claimed. Each town earns 500 gold a day.'],
       ['shield','Manage town','Open Town from anywhere. Build or expand once per town each day. Troops restock weekly. Ride home to refill mana and move troops between a commander and four garrison slots.'],
@@ -548,6 +560,8 @@
   function setup(online=false) {
     onlineLaunch=online;
     const adventure=draft.world;
+    const limits=dayLimits();
+    if(!limits.includes(draft.dayLimit))draft.dayLimit=0;
     const map=W.mapFor(adventure?draft.realm:'vale');
     if(draft.human>=map.players)draft.human%=2;
     const many=map.players>2;
@@ -592,7 +606,8 @@
         <div class="match-options">
           ${seatGrid}
           ${(many?n<map.players:!online&&!noSide)?`<div class="setting ai-level"><h3>Difficulty</h3>${segments('difficulty',[['easy','Apprentice'],['normal','Veteran'],['hard','Master']])}</div>`:''}
-          ${adventure?'':`<div class="setting"><h3>Armies</h3>${segments('town',[[false,'Ready-made'],[true,'Build towns']])}</div>
+          ${adventure?`<div class="setting day-limit"><h3>Day limit</h3>${segments('dayLimit',limits.map(n=>[n,n?n+' days':'Unlimited']))}</div>
+          <p class="setup-note day-note">${draft.dayLimit?`Ends in a draw after day ${draft.dayLimit} if multiple banners remain.`:'No day limit. Play until one banner stands.'}</p>`:`<div class="setting"><h3>Armies</h3>${segments('town',[[false,'Ready-made'],[true,'Build towns']])}</div>
           <p class="setup-note">${draft.town?'Build up to four troop buildings, then recruit an army with 5,000 gold.':'Both sides deploy with six battle-ready stacks.'}</p>`}
           <h3>${adventure?'Duel battlefield':'Battlefield'}</h3>
           <div class="maps">${Object.entries(D.maps).map(([id,m])=>`<button data-choice="map" data-value="${id}" aria-pressed="${draft.map===id}"><img src="assets/battlefields/${id}.webp" alt=""><span>${m.name}</span></button>`).join('')}</div>
@@ -635,7 +650,10 @@
     const many=map.players>2;
     const humans=many?rosterSeats(map):onlineLaunch||draft.mode==='hotseat'?[0,1]:[draft.human];
     const mode=humans.length>1?'hotseat':'solo';
+    const dayLimit=dayLimits().includes(draft.dayLimit)?draft.dayLimit:0;
     const cfg={...draft,mode,humans,town:!draft.world&&draft.town,first:!many&&mode==='hotseat'?0:draft.human};
+    if(cfg.world)cfg.dayLimit=dayLimit;
+    else delete cfg.dayLimit;
     if(onlineLaunch) {
       show('pending','Private match','Preparing invitation','<p class="intro">Connecting to the match host…</p>',{fixed:true,small:true});
       const options={...cfg,mode:'online',first:cfg.human};
@@ -677,7 +695,8 @@
       else if(world.encounter.fortified && winner===attacker)reason+=' The enemy took the town.';
     }else if(result.reason==='concede') reason=name+' accepts the surrender.';
     else if(world && final){
-      reason=draw?`No banner prevailed within ${W.limit(world)} days.`:name+' holds the realm. No rival towns or field commanders remain.';
+      const cap=W.limit(world);
+      reason=draw?(Number.isFinite(cap)?`No banner prevailed within ${cap} days.`:'No banner prevailed.'):name+' holds the realm. No rival towns or field commanders remain.';
     }else if(world?.encounter?.kind==='monster'&&!draw){
       const guarded=W.siteAt(world,world.encounter.pos);
       const prize=guarded?.kind==='town'?'claimed '+guarded.name+'.':guarded?.kind==='mine'?'claimed a mine worth 250 gold per day.':'collected the chest and 550 gold.';
@@ -722,8 +741,10 @@
         sub:p.defeated?'Eliminated':!own?(scouted(side)!=null?'In sight':'Out of sight'):count+' commander'+(count===1?'':'s')+' · '+W.towns(world,side).length+' towns',
         disabled:p.defeated||scouted(side)==null};
     });
-    show('standings',`Day ${world.day} of ${W.limit(world)}`,map.name,`
-      <p class="intro">Select a banner to find a town or commander in sight. The last banner standing wins.</p>
+    const cap=W.limit(world);
+    const kicker=Number.isFinite(cap)?`Day ${world.day} of ${cap}`:`Day ${world.day} · Unlimited`;
+    show('standings',kicker,map.name,`
+      <p class="intro">Select a banner to find a town or commander in sight. ${Number.isFinite(cap)?`The last banner standing within ${cap} days wins.`:'The last banner standing wins.'}</p>
       ${rosterGrid(rows,true)}
       <div class="actions">${btn('close','Return to map','primary')}</div>`,{wide:true});
   }
@@ -797,7 +818,7 @@
     const type=code?'code':'link';
     const faction=W.banner(you);
     const large=packet.seats?.length>2;
-    const desc=`<p class="menu-sub">${config.world?W.mapFor(config.realm).name:D.maps[config.map].name} · ${config.world?large?packet.seats.length+' banners':'Overworld':config.town?'Town armies':'Ready-made armies'}</p>`;
+    const desc=`<p class="menu-sub">${config.world?W.mapFor(config.realm).name:D.maps[config.map].name} · ${config.world?(large?packet.seats.length+' banners':'Overworld')+' · '+limitLabel(matchLimit(packet.world,config)):config.town?'Town armies':'Ready-made armies'}</p>`;
     if(large){
       const name={cpu:'CPU',open:'Open',connected:'Online',away:'Away'};
       const waiting=phase==='waiting',owner=room.isHost();
@@ -1052,7 +1073,7 @@
         else draft[seatKey()]=list;
       }
       if(key==='mode')draft.localSeats=null;
-      draft[key]=key==='human'?Number(value):['town','world'].includes(key)?value==='true':value;
+      draft[key]=['human','dayLimit'].includes(key)?Number(value):['town','world'].includes(key)?value==='true':value;
       const top=panel.scrollTop;
       setup(onlineLaunch);
       panel.scrollTop=top;

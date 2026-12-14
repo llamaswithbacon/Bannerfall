@@ -24,7 +24,10 @@
     const board = W.board ? W.board(w) : null;
     const players = (board && board.players) || (w.players && w.players.length) || 2;
     const seed = seatSeed(w, side);
-    const limit = W.limit ? W.limit(w) : (players === 2 ? 42 : players === 4 ? 70 : 112);
+    const legacyLimit = players === 2 ? 42 : players === 4 ? 70 : 112;
+    // Unlimited games keep the original strategic horizon.
+    const set = W.limit ? W.limit(w) : legacyLimit;
+    const limit = Number.isFinite(set) && set > 0 ? set : legacyLimit;
     const isEasy = diff === 'easy';
     const isHard = diff === 'hard';
     const baseLaunch = players === 2 ? (isEasy ? 6 : isHard ? 3 : 4)
@@ -51,6 +54,8 @@
       shrineMargin: isEasy ? 2.15 : isHard ? 1.55 : 1.75
     };
   }
+
+  const MAX_STACK = 999;
 
   function zeros6() {
     return [0, 0, 0, 0, 0, 0];
@@ -203,6 +208,9 @@
             else gForeign[s.slot] = s.count;
           } else {
             keptOnHero++;
+            const spare = Math.max(0, s.count - MAX_STACK);
+            if (s.isLocal) gLocal[s.slot] = spare;
+            else gForeign[s.slot] = spare;
           }
         }
         if (E.validExchange(localTotal, gLocal, foreignTotal, gForeign, { slots, visitor: true })) {
@@ -214,10 +222,12 @@
     const garrison = zeros6();
     const foreignGarrison = zeros6();
     // Visitor keeps top 6 stacks; remaining stacks stay in town garrison (up to slots).
-    for (let k = 6; k < stacks.length; k++) {
+    // A hero leads at most MAX_STACK of one type, so any excess stays behind too.
+    for (let k = 0; k < stacks.length; k++) {
       const s = stacks[k];
-      if (s.isLocal) garrison[s.slot] = s.count;
-      else foreignGarrison[s.slot] = s.count;
+      const left = k < 6 ? Math.max(0, s.count - MAX_STACK) : s.count;
+      if (s.isLocal) garrison[s.slot] = left;
+      else foreignGarrison[s.slot] = left;
     }
     if (!E.validExchange(localTotal, garrison, foreignTotal, foreignGarrison, { slots, visitor: true })) {
       return null;
@@ -629,7 +639,7 @@
     const neutralTowns = allTowns.filter(v => v.owner === null);
     const gold = (w.players[side] && w.players[side].gold) || 0;
 
-    const timeRatio = w.day / prof.limit;
+    const timeRatio = Math.min(1, w.day / prof.limit);
     const maxEnemyTowns = enemyTowns.reduce((m, t) => Math.max(m, W.towns(w, t.owner).length), 0);
     const aheadInTowns = myTowns.length > maxEnemyTowns;
     const desperate = myTowns.length === 0 || (timeRatio >= 0.72 && !aheadInTowns);
@@ -641,10 +651,13 @@
       : latePress ? 0.92
       : prof.townMargin;
 
-    const canBeatHero = e => myPower >= heroPower(W, E, e) * heroMargin;
+    // Once an unlimited war outlasts the usual horizon, each banner slowly
+    // accepts worse odds, so evenly matched rivals cannot wait forever.
+    const resolve = Math.max(0.4, 1 - Math.max(0, w.day - prof.limit) / 250);
+    const canBeatHero = e => myPower >= heroPower(W, E, e) * heroMargin * resolve;
     const canBeatTown = t => {
       const defP = townDefensePower(w, W, E, D, t);
-      return defP === 0 || myPower >= defP * townMargin;
+      return defP === 0 || myPower >= defP * townMargin * resolve;
     };
     const canBeatGuard = site => !site.guard || myPower >= monsterStrength(E, D, site.guard) * prof.guardMargin;
     const canBeatShrine = () => (h.mana || 0) >= 5 && myPower >= shrineGuardPower(W, E, h) * prof.shrineMargin;

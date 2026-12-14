@@ -99,7 +99,14 @@
   const mapFor=id=>maps.some(m=>m.id===id)&&id!=='vale'?realms.get(id):vale;
   const board=w=>mapFor(w.config.realm);
   const faction=side=>side%2;
-  const limit=w=>w.players.length===2?turnLimit:w.players.length===4?70:112;
+  const dayLimits=[0,42,70,112];
+  const legacyLimit=n=>n===2?42:n===4?70:112;
+  // 0 means unlimited. Saves from before the option follow the old map default.
+  const limit=w=>{
+    const d=w.config?.dayLimit;
+    return d===undefined?legacyLimit(w.players.length):d>0?d:Infinity;
+  };
+  const MAX_STOCK=999,MAX_GOLD=99999999;
   const seats=n=>Array.from({length:n},(_,i)=>i);
   const zeros=()=>Array(6).fill(0);
   const living=w=>seats(w.players.length).filter(i=>!w.players[i].defeated);
@@ -240,6 +247,7 @@
     config.first=valid(cfg.first)?cfg.first:0;
     const selected=Array.isArray(cfg.humans)?cfg.humans.filter(valid):all;
     config.humans=config.mode==='solo'?[config.human]:[...new Set([config.human,...selected])];
+    config.dayLimit=dayLimits.includes(cfg.dayLimit)?cfg.dayLimit:0;
     return config;
   }
   function equipTown(t,number,old) {
@@ -418,14 +426,14 @@
       const growth=(w.day-1)%7===0;
       for(const [side,p] of w.players.entries()) {
         if(p.defeated)continue;
-        p.gold+=income(w,side);
+        p.gold=Math.min(MAX_GOLD,p.gold+income(w,side));
       }
       for(const t of w.sites){
         if(t.kind!=='town'||t.spent)continue;
         t.builtToday=false;
         if(growth&&t.owner!==null){
           const cat=catalogs[faction(t.house)];
-          t.stock=t.stock.map((n,i)=>n+E.weeklyGrowth(cat,i,t.expanded[i]));
+          t.stock=t.stock.map((n,i)=>Math.min(MAX_STOCK,n+E.weeklyGrowth(cat,i,t.expanded[i])));
         }
       }
       for(const h of w.heroes) h.mana=Math.min(capacity(h),h.mana+2);
@@ -487,7 +495,8 @@
     if(!t)return null;
     const h=visitor(w,side,t.pos),before=visit(w,side,t.pos);
     let cost=E.visitCost(before,cmd.plan,catalogs[faction(t.house)]);
-    if(cost===null||cmd.plan.troops.some(n=>n>999)) return null;
+    // The stack cap applies to the hero and the garrison separately below.
+    if(cost===null) return null;
     const g=garrison(w,side,t.pos);
     const extra=sum(g.foreign,g.visitor?.foreign||zeros());
     const reserve=cmd.garrison===undefined?(h?g.troops:cmd.plan.troops):cmd.garrison;
@@ -728,7 +737,11 @@
     const {cols,rows,players}=board(w);
     const rules={...api,board:()=>({cols,rows,players}),
       offers:(_,seat,pos)=>seat===side?offers(w,side,pos):[]};
-    return strategy.choose(view,rules);
+    const cmd=strategy.choose(view,rules);
+    // A refused order would leave a computer seat stuck on its turn. Rehearse
+    // the orders that move troops and pass the turn if the rules object.
+    if(['town','exchange'].includes(cmd?.type)&&!act(structuredClone(w),cmd))return {type:'end'};
+    return cmd;
   }
   // Simulate fights that involve no human banner with the very same
   // tactical rules. A human defending a town always commands its garrison.
@@ -761,6 +774,7 @@
         if(e.kind==='shrine')e.sides[1-e.side]=null;
       }
     }
+    if(w.config.dayLimit===undefined)w.config.dayLimit=legacyLimit(w.players.length);
     if(w.domains===1){
       if(w.players.some(p=>!p.explored||!p.landmarks))V.update(w,api);
       return;
@@ -798,7 +812,7 @@
          !Array.isArray(w.sites)||w.sites.length!==map.sites.length||!Array.isArray(w.history)||
          !valid(w.side)||!valid(w.config.first)||!valid(w.config.human)||!Array.isArray(w.config.humans)||
          !w.config.humans.every(valid)||!isHuman(w,w.config.human)||!Number.isInteger(w.actions)||w.actions<0||
-         !Number.isInteger(w.day)||w.day<1||w.day>limit(w)||![null,...all,map.players].includes(w.winner))return false;
+         !dayLimits.includes(w.config.dayLimit)||!Number.isInteger(w.day)||w.day<1||w.day>limit(w)||![null,...all,map.players].includes(w.winner))return false;
       const ids=new Set(),positions=new Set();
       function validOfficer(h,side){
         if(!valid(side)||!Number.isInteger(h?.id)||!commanders[h.id]||ids.has(h.id)||
@@ -847,7 +861,7 @@
     }catch{return false;}
   }
   const api={vision,COLS,ROWS,MOVES,BASE_GOLD,MINE_GOLD,tile,col,row,mirror,homes,tiles,passable,blocked,
-    board,maps,mapFor,configure,limit,living,isHuman,battleSeat,concede,upgrade,home,town,towns,rallyPoints,distance,banner,banners,faction,garrison,visitor,unit,ranks,
+    board,maps,mapFor,configure,limit,dayLimits,living,isHuman,battleSeat,concede,upgrade,home,town,towns,rallyPoints,distance,banner,banners,faction,garrison,visitor,unit,ranks,
     guardType,guardName,retreatPlan,battleOrder,
     neighbors,catalogs,create,siteAt,heroAt,income,week,free,visit,routes,orderTo,act,battle,settle,
     leaveBattle,choose,resolveGuardians,commanders,active,byId,party,leader,capacity,offers,nextTo,turnLimit,validSave};

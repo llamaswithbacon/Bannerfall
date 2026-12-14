@@ -22,7 +22,9 @@ After combat, the report lists each side’s starting forces, losses and survivo
 | Cinder March | 4 | Volcanic passes around the central mines |
 | The Eight Crowns | 8 | Eight kingdoms around an inland sea |
 
-On the larger maps, choose one to eight human players up to the map’s capacity. Fill the remaining seats with computer players. Human players can share one device locally or use separate browsers in a private match. A match ends in a draw after 42 days on the Vale, 70 days on a four-banner map and 112 days on the Eight Crowns.
+On the larger maps, choose one to eight human players up to the map’s capacity. Fill the remaining seats with computer players. Human players can share one device locally or use separate browsers in a private match.
+
+Overworld matches have **no day limit** by default and continue until one banner remains. For a timed game, set **Day limit** to 42, 70 or 112 days during setup. If several banners are still standing after the last day, the match is a draw.
 
 ## Play with a friend
 
@@ -39,6 +41,17 @@ The website serves the game files. One player's browser hosts each match. Direct
 If a direct connection fails, download and extract the game on a Windows x64 PC. Open **Host Private Match.cmd**. This optional launcher downloads and checks pinned versions of Node.js and cloudflared on first use. Once the browser opens, create an invitation and share the guest link from the game. Keep the command window open. The local host link printed in that window belongs to you.
 
 The launcher uses a [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). Its HTTPS address is temporary and service availability can vary. Closing the command window ends the match. The host serves the game's allowlisted files and checks each order. This mode is also useful when a guest can only use a browser.
+
+## Play on a phone or tablet
+
+1. Open [Bannerfall](https://llamaswithbacon.github.io/Bannerfall/) in Chrome or Safari. There is nothing to install, so you don't need the ZIP on a phone.
+2. To keep it handy, use **Share → Add to Home Screen** in Safari or **⋮ → Add to Home screen** in Chrome. It still needs an internet connection to load.
+3. Tap a place on the map to preview the route and tap it again to ride. Drag to pan. Use the **+** and **−** buttons to zoom and the overview to jump.
+4. Both orientations work. Turn the phone sideways for a wider battlefield.
+
+To join a private match, open the invitation link on the phone. A computer is the better choice for hosting because the host's tab must stay open. Phones often pause a browser when the screen locks or you switch apps.
+
+Solo progress is saved in that phone's browser. It doesn't sync with other devices, and private browsing may discard it.
 
 ## Take your first turn
 

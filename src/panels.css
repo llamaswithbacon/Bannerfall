@@ -167,6 +167,9 @@ p.centered{text-align:center}
 .with-realms .match-options{gap:12px;border-left:1px solid var(--line);padding-left:23px}
 .with-realms .match-options>.setup-note,.realm-picker .setup-note{font-size:15px;margin:0;color:#cad3d7}
 .with-realms .match-options>.centered{text-align:center;margin-top:-7px}
+.with-realms .match-options>.day-note{margin-top:-6px}
+.day-limit .segments{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.day-limit .segments button{white-space:nowrap;padding:4px}
 .with-realms .match-options>h3{text-align:left;margin:3px 0 -4px}
 .with-realms .factions img{width:clamp(44px,6.3vh,65px)}
 .with-realms .factions b{font-size:15px}
@@ -227,6 +230,7 @@ p.centered{text-align:center}
   .seat-toggle{width:38px;font-size:12px}
   .with-realms .factions .ico{display:none}
   .with-realms .factions b{font-size:14px}
+  .day-limit .segments button{font-size:14px;padding:4px 2px}
 }
 @media(max-width:760px){
   .with-realms{grid-template-columns:1fr;gap:11px}
@@ -254,6 +258,10 @@ p.centered{text-align:center}
   .banner-row{padding:6px}
   .with-realms .factions b,.with-realms .maps span{font-size:12px}
   .with-realms .factions small{font-size:14px}
+}
+@media(max-width:460px){
+  .day-limit .segments{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .day-limit .segments button{min-height:36px;font-size:14px;padding:5px 4px}
 }
 @media(max-width:399px){
   .seat-grid{grid-template-columns:1fr}
