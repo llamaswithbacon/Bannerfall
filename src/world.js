@@ -1,4 +1,4 @@
-﻿/* One self-contained adventure skirmish. Commands are identical in solo,
+/* One self-contained adventure skirmish. Commands are identical in solo,
  * hotseat and online play. Only these rules can change a town or hero. */
 (function(root) {
   'use strict';
@@ -51,6 +51,7 @@
       neighbors[t].push(next);
     }
   }
+  const west=neighbors.map((_,i)=>neighbors[mirror(i)].map(mirror));
   const landmarks=[
     ['town',3,8],['mine',8,4],['shrine',9,8],['mill',7,12],
     ['chest',5,4],['chest',3,10],['chest',10,11]
@@ -68,8 +69,8 @@
     ['Nerys','nerys','Spellweaver'],['Malrec','malrec','Spellweaver']
   ].map(([name,key,title],id)=>{
     const kind=Math.floor(id/2), side=id%2;
-    const troops=kind===1 ? (side?[6,0,2,0,0,0]:[5,0,2,0,0,0]) :
-      (side?[0,5,0,0,2,0]:[0,4,0,0,2,0]);
+    const troops=kind===1 ? (side?[7,0,3,0,0,0]:[5,0,2,0,0,0]) :
+      (side?[0,5,0,0,3,0]:[0,4,0,0,2,0]);
     return {
       id,side,name,key,title,portrait:`assets/portraits/${key}.webp`,troops,
       speed:MOVES+(kind===1?2:0),mana:D.maxMana+(kind===2?5:0),
@@ -142,7 +143,8 @@
     for(let i=0;i<queue.length;i++){
       const t=queue[i];
       if(t!==h.pos&&stops.has(t)) continue;
-      for(const n of neighbors[t]){
+      const around=h.side===0?neighbors[t]:west[t];
+      for(const n of around){
         if(paths.has(n)) continue;
         const path=paths.get(t).concat(n);
         paths.set(n,path);queue.push(n);
@@ -159,7 +161,8 @@
   function nextTurn(w) {
     w.side=1-w.side;
     const events=[];
-    if(w.side===w.config.first) {
+    const expired=w.side===w.config.first && w.day===turnLimit;
+    if(w.side===w.config.first && !expired) {
       w.day++;
       const growth=(w.day-1)%7===0;
       for(const [side,p] of w.players.entries()) {
@@ -175,7 +178,7 @@
       w.winner=w.side;w.reason='siege';
       note(w,w.side,D.factions[w.side].name+' secured the enemy town.');
       events.push({type:'victory',side:w.side});
-    } else if(w.day>turnLimit) {
+    } else if(expired) {
       w.winner=2;w.reason='draw';events.push({type:'victory',side:2});
     } else events.push({type:'turn',side:w.side});
     return events;
@@ -344,7 +347,7 @@
       if(enc.kind==='shrine'){
         siteAt(w,enc.pos).spent=true;
         h.relics++;w.players[h.side].gold+=800;h.mana=capacity(h);
-        note(w,h.side,'Won a shrine relic and 800 gold. Maximum mana increased by 4.');
+        note(w,h.side,leader(h).name+' won a shrine relic and 800 gold. Maximum mana increased by 4.');
       } else {
         const site=siteAt(w,enc.pos);
         if(site) dealWithSite(w,h,site,[]);
@@ -358,15 +361,21 @@
     return true;
   }
 
+  // Both armies use the same estimates and the same shop as a player.
+  // A seeded opening varies when the main force is ready to leave home.
+  const strength=h=>h.troops.reduce((v,n,i)=>v+n*E.unitMight(catalogs[h.side][i]),0);
+  const opening=w=>Math.imul(w.config.seed^0x239a5bd3,0x73a582b9)>>>0;
   function shop(w) {
     const side=w.side,p=w.players[side],cat=catalogs[side];
     const next=visit(w).plan;
-    const priority=w.config.difficulty==='easy'?[3,0,2,1,4,5]:
-      w.config.difficulty==='hard'?[4,1,2,5,3,0]:[3,1,2,0,4,5];
+    const level=w.config.difficulty;
+    const favored=level==='easy'?3:((opening(w)>>>3)%2?4:3);
+    const priority=[favored,1,2,0,favored===3?4:3,5];
     let gold=p.gold;
     const hires=[];
-    if(w.config.difficulty!=='easy' && rallyPoints(w,side).length){
-      const recruit=offers(w).find(c=>!c.unavailable && c.cost+750<=gold);
+    const safe=!party(w,1-side).some(enemy=>Math.abs(col(enemy.pos)-col(homes[side]))<6);
+    if(level!=='easy' && safe && rallyPoints(w,side).length){
+      const recruit=offers(w).find(c=>!c.unavailable && c.cost+(c.id<4?950:1250)<=gold);
       if(recruit) {hires.push(recruit.id);gold-=recruit.cost;}
     }
     if(!p.builtToday){
@@ -377,44 +386,110 @@
         if(j!==undefined){next.expanded[j]=true;gold-=cat[j].expand;}
       }
     }
-    for(const i of priority){
+    // Refill the core army first so a costly new dwelling does not
+    // leave the commander without a screen for the ranged troops.
+    for(const i of [1,2,0,favored,5,favored===3?4:3]){
       if(!next.built[i]) continue;
       const n=Math.min(p.stock[i],Math.floor(gold/cat[i].price));
       next.troops[i]+=n;gold-=n*cat[i].price;
     }
     return {type:'town',plan:next,hires};
   }
-  const strength=h=>h.troops.reduce((v,n,i)=>v+n*E.unitMight(catalogs[h.side][i]),0);
   function choose(w) {
     if(!free(w)) return null;
-    const side=w.side, h=active(w), p=w.players[side], home=homes[side];
-    const atShop=h.pos===home && h.shopDay!==w.day;
-    if(atShop) return shop(w);
-    const more=party(w).find(v=>v!==h && !v.resting && (v.moves>0 || (v.pos===home&&v.shopDay!==w.day)));
+    const side=w.side,h=active(w),p=w.players[side],home=homes[side],castle=homes[1-side];
+    const friends=party(w),level=w.config.difficulty,hard=level==='hard';
+    const main=friends.find(u=>u.id===side)||friends.slice().sort((a,b)=>strength(b)-strength(a))[0];
+    const scout=h!==main;
+    const launch=(level==='easy'?5:hard?3:4)+(opening(w)%3);
+    const more=friends.find(v=>v!==h && !v.resting && (v.moves>0 || (v.pos===home && v.shopDay!==w.day)));
     const done=()=>more?{type:'rest'}:{type:'end'};
-    if(h.resting||!h.moves||h.pos===homes[1-side]) return more?{type:'select',id:more.id}:{type:'end'};
+    if(h.pos===home && h.shopDay!==w.day) return shop(w);
+    if(h.resting||!h.moves||h.pos===castle) return more?{type:'select',id:more.id}:{type:'end'};
     const paths=routes(w,h);
     const dist=t=>paths.get(t)?.length??Infinity;
     const go=t=>orderTo(w,t,paths)||done();
     const foes=party(w,1-side).sort((a,b)=>dist(a.pos)-dist(b.pos));
     const enemy=foes[0];
-    if(onSiege(w,1-side)&&dist(home)<Infinity) return go(home);
-    const scout=h.id>=2 && party(w).length>1;
-    const winning=enemy && strength(h)>=strength(enemy)*.9;
-    if(enemy && dist(enemy.pos)<=h.moves && (winning || !scout)) return go(enemy.pos);
-    if(!scout && w.day===1 && h.shopDay!==w.day && !heroAt(w,home)) return go(home);
-    if(dist(homes[1-side])<=h.moves && w.day>2) return go(homes[1-side]);
-    const near=w.sites.filter(v=>!v.spent && (!scout?v.homeSide===side:true) && dist(v.pos)<=h.moves &&
-      (v.kind==='chest'||v.kind==='mine'&&v.owner!==side||v.kind==='mill'&&v.visited[side]!==week(w)) && !heroAt(w,v.pos));
-    const value=v=>({mine:9,chest:6,mill:5}[v.kind])-dist(v.pos);
-    near.sort((a,b)=>value(b)-value(a));
-    if((scout||w.day<=2)&&near.length) return go(near[0].pos);
-    if(!scout && w.day<=3 && w.day>1 && h.shopDay!==w.day && p.gold>=550 && dist(home)<=h.moves && !heroAt(w,home)) return go(home);
-    if(!scout && w.day===1) return done();
-    const castle=homes[1-side];
-    if((scout||w.day>=5) && dist(castle)<Infinity && !heroAt(w,castle)) return go(castle);
-    if(enemy && dist(enemy.pos)<Infinity) return go(enemy.pos);
+    const ours=t=>side?col(t)>12:col(t)<12;
+    const invading=foes.filter(v=>ours(v.pos));
+    const garrison=heroAt(w,home);
+    const danger=invading.some(u=>Math.abs(col(u.pos)-col(home))<=6);
+    const canBeat=e=>strength(h)+h.mana*3 >= (strength(e)+e.mana*3)*(scout?1.08:hard ? .94 : .81);
+    // Holding an enemy castle is decisive, but relief of a siege comes first.
+    if(garrison?.side===1-side && dist(home)<Infinity)return go(home);
+    const quarry=foes.find(e=>dist(e.pos)<=h.moves && (canBeat(e)||danger&&!scout));
+    if(quarry)return go(quarry.pos);
+    if(!heroAt(w,castle) && dist(castle)<=h.moves)return go(castle);
+    const claim=w.sites.find(v=>v.kind==='shrine'&&!v.spent&&v.homeSide===side);
+    if(!scout && !danger && claim && level!=='easy' && w.day>=3 && w.day<=launch &&
+       strength(h)>590 && h.mana>=5 && dist(claim.pos)<=h.moves)return go(claim.pos);
+    if(!scout && h.shopDay!==w.day && !garrison && dist(home)<Infinity &&
+       (w.day===1 || dist(home)<=h.moves && p.gold>=700 && (w.day<launch||!canBeat(enemy)) &&
+         (w.day<=3 || h.relics || level==='easy' || w.day>=launch)))return go(home);
+    if(danger&&!scout && dist(invading[0].pos)<Infinity)return go(invading[0].pos);
+    // Scouts avoid landing within one day's reach of a superior army.
+    const threats=scout?foes.filter(u=>!canBeat(u)).map(u=>({r:routes(w,u),reach:leader(u).speed})):[];
+    const exposed=t=>threats.some(v=>(v.r.get(t)?.length??Infinity)<=v.reach);
+    const safeMove=t=>{
+      const path=paths.get(t);
+      if(!path)return null;
+      for(let i=Math.min(h.moves,path.length)-1;i>=0;i--){
+        if(!exposed(path[i]))return {type:'travel',to:path[i]};
+      }
+      return null;
+    };
+    const sites=w.sites.filter(v=>!v.spent&&!heroAt(w,v.pos)&&dist(v.pos)<Infinity&&
+      (v.kind==='chest'||v.kind==='mine'&&v.owner!==side||v.kind==='mill'&&v.visited[side]!==week(w)));
+    const value=v=>({mine:10,chest:8,mill:4}[v.kind])-dist(v.pos);
+    sites.sort((a,b)=>value(b)-value(a));
+    const local=sites.filter(v=>v.homeSide===side);
+    if(scout){
+      for(const v of sites){
+        if(v.homeSide!==side && w.day<launch-1)continue;
+        const step=safeMove(v.pos);
+        if(step)return step;
+      }
+      if(w.day>=launch-1 && !heroAt(w,castle)) {
+        const step=safeMove(castle);
+        if(step)return step;
+      }
+      if(exposed(h.pos)) {
+        const cover=[...paths.keys()].filter(t=>!heroAt(w,t)&&!siteAt(w,t)&&!exposed(t)&&dist(t)<=h.moves);
+        cover.sort((a,b)=>Math.abs(col(a)-col(home))-Math.abs(col(b)-col(home)));
+        if(cover.length)return go(cover[0]);
+      }
+      return done();
+    }
+    if(w.day<launch && !danger){
+      const target=local.find(v=>dist(v.pos)<=h.moves && v.kind!=='mill');
+      if(target)return go(target.pos);
+      if(claim && level!=='easy' && strength(h)>590 && h.mana>=5 && dist(claim.pos)<Infinity && w.day>=2)return go(claim.pos);
+      if(!garrison && h.shopDay!==w.day && p.gold>=550 && dist(home)<Infinity)return go(home);
+      if(local.length && local[0].kind!=='mill')return go(local[0].pos);
+      if(w.day<launch-1)return done();
+    }
+    if(enemy && dist(enemy.pos)<Infinity && (canBeat(enemy)||danger||w.day>launch+2))return go(enemy.pos);
+    if(dist(castle)<Infinity && !heroAt(w,castle))return go(castle);
+    if(enemy && dist(enemy.pos)<Infinity)return go(enemy.pos);
     return done();
+  }
+  // In solo matches the player does not have to take control of a neutral
+  // army when the computer challenges a shrine. Use the same battle rules.
+  function resolveGuardians(w,chooseBattle) {
+    const enc=w.encounter;
+    if(w.config.mode!=='solo'||!enc||enc.resolved||enc.kind!=='shrine'||enc.side===w.config.human)return null;
+    const commander=leader(active(w)).name;
+    const battleState=battle(w);
+    while(battleState.winner===null){
+      const cmd=chooseBattle(battleState);
+      if(!R.act(battleState,cmd))R.act(battleState,{type:'defend'});
+    }
+    settle(w,battleState);
+    const result=battleState.winner===enc.side?' claimed a shrine relic.':
+      battleState.winner===2?' withdrew from the shrine.':' fell at the shrine.';
+    leaveBattle(w);
+    return {state:w.encounter?battleState:null,event:{type:'guardians',text:commander+result}};
   }
   function validSave(w) {
     if(!w || w.version!==2 || !w.config?.world || !['solo','hotseat'].includes(w.config.mode) ||
@@ -445,7 +520,7 @@
   }
   const api={COLS,ROWS,MOVES,BASE_GOLD,MINE_GOLD,tile,col,row,mirror,homes,tiles,passable,blocked,
     neighbors,catalogs,create,siteAt,heroAt,income,onSiege,week,free,visit,routes,orderTo,act,battle,settle,
-    leaveBattle,choose,commanders,active,byId,party,leader,capacity,offers,nextTo,turnLimit,validSave};
+    leaveBattle,choose,resolveGuardians,commanders,active,byId,party,leader,capacity,offers,nextTo,turnLimit,validSave};
   root.BannerWorld=api;
   if(typeof module!=='undefined' && module.exports) module.exports=api;
 })(globalThis);

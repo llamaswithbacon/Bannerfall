@@ -237,7 +237,11 @@
     const events=W.act(world,cmd);
     if(!events) {toast('That order is unavailable.');return;}
     lock();
-    if(world.encounter) s=W.battle(world);
+    if(world.encounter) {
+      const outcome=computer?W.resolveGuardians(world,AI.choose):null;
+      if(outcome){s=outcome.state;events.push(outcome.event);}
+      else s=W.battle(world);
+    }
     save();
     await worldEffects(events,before);
   }
@@ -249,6 +253,8 @@
       draw();
       if(finished()) return endBattle();
       if(onMap() && events.some(e=>e.type==='visit') && canPlay()) return visitTown();
+      const guardians=events.find(e=>e.type==='guardians');
+      if(guardians) toast(guardians.text);
       const dawn=events.find(e=>e.type==='dawn');
       if(dawn) announce(`Day ${world.day}${dawn.growth?' · New recruits':''}`);
       else if(events.some(e=>e.type==='turn')&&isHuman()) audio.play('turn');
