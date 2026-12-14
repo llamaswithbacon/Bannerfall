@@ -776,7 +776,7 @@
       if (d === Infinity) continue;
       const ownerTowns = W.towns(w, t.owner).length;
       const defP = townDefensePower(w, W, E, D, t);
-      let base = 66 + (ownerTowns === 1 ? (defP === 0 ? 42 : 28) : ownerTowns === 2 ? 10 : 0) + (myTowns.length === 0 ? 50 : 0);
+      let base = 66 + (ownerTowns === 1 ? 24 : ownerTowns === 2 ? 10 : 0) + (myTowns.length === 0 ? 50 : 0);
       if (defP === 0 && (timeRatio < 0.45 || myTowns.length <= 2)) base += 12;
       if (w.day < prof.launchDay) base *= 0.45;
       else base *= (1 + timeRatio * 1.1);
@@ -787,7 +787,6 @@
 
     // C. Enemy heroes
     const townlessMode = enemyTowns.length === 0;
-    const hSpeed = (W.leader(h)?.speed) || 5;
     for (const e of enemies) {
       const canWin = canBeatHero(e);
       if (!canWin && !(desperate && isMain)) continue;
@@ -796,20 +795,16 @@
       const eTowns = W.towns(w, e.side).length;
       const eParty = W.party(w, e.side).length;
       const ePower = heroPower(W, E, e);
-      const eSpeed = (W.leader(e)?.speed) || 5;
       const threatening = myTowns.some(t => W.distance(w, t.pos, e.pos) <= 7);
       const isWeakCaptain = eTowns > 0 && ePower < 350;
-      const soloFinisherTown = party.length === 1 && eTowns === 1 &&
-        enemyTowns.some(t => t.owner === e.side && canBeatTown(t) && townDefensePower(w, W, E, D, t) === 0);
       const decisiveLead = myTowns.length >= 2 && (myTowns.length > eTowns || (myTowns.length === eTowns && timeRatio >= 0.45)) && myPower >= ePower * 1.15;
       let base = isWeakCaptain ? 18 : 46;
       if (eTowns === 0) base += 75 + (eParty === 1 ? 35 : 0);
       if (townlessMode) base += 50;
       if (threatening && !isWeakCaptain) base += 36;
       // Press the advantage: hunt down dangerous enemy field armies instead of trading empty towns;
-      // for weak Watch captains who still hold towns, or when a solo hero can finish their last empty town first, take the town.
-      const huntMode = canWin && !isWeakCaptain && !soloFinisherTown && (eSpeed <= hSpeed || party.length >= 2 || d <= h.moves * 2) &&
-        (decisiveLead || (ePower >= 500 && myPower >= ePower * 1.25 && d <= h.moves * 2));
+      // for weak Watch captains who still hold towns, take their towns first.
+      const huntMode = canWin && !isWeakCaptain && (decisiveLead || (ePower >= 500 && myPower >= ePower * 1.25 && d <= h.moves * 2));
       if (huntMode) base += 55 + (eTowns <= 2 ? 25 : 0);
       if (w.day < prof.launchDay && !threatening) base *= 0.45;
       else base *= (1 + timeRatio * 0.95);
