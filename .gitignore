@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+*.log
+*.tmp
+*.zip
+.DS_Store
+Thumbs.db
+*.local.*
+.vscode/
+.idea/
+coverage/
+test-results/

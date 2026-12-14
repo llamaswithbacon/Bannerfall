@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101721">
+  <meta name="referrer" content="no-referrer">
+  <title>Bannerfall · Fantasy Skirmish</title>
+  <link rel="icon" href="assets/icons/defend.webp">
+  <link rel="preload" href="assets/world/valley.webp" as="image">
+  <link rel="stylesheet" href="src/game.css">
+  <link rel="stylesheet" href="src/world.css">
+  <link rel="stylesheet" href="src/panels.css">
+  <link rel="stylesheet" href="src/town.css">
+  <script defer src="src/data.js"></script>
+  <script defer src="src/engine.js"></script>
+  <script defer src="src/ai.js"></script>
+  <script defer src="src/audio.js"></script>
+  <script defer src="src/town.js"></script>
+  <script defer src="src/world.js"></script>
+  <script defer src="src/session.js"></script>
+  <script defer src="src/direct.js"></script>
+  <script defer src="src/online.js"></script>
+  <script defer src="src/art.js"></script>
+  <script defer src="src/field.js"></script>
+  <script defer src="src/map-view.js"></script>
+  <script defer src="src/adventure-ui.js"></script>
+  <script defer src="src/game.js"></script>
+</head>
+<body>
+  <main id="game" aria-label="Bannerfall skirmish">
+    <section id="arena" aria-label="Battlefield">
+      <div id="landscape"></div>
+      <div class="vignette"></div>
+      <div id="motes" aria-hidden="true"></div>
+      <div id="world-view" hidden>
+        <div id="map-plane" role="group" aria-label="Adventure map">
+          <div class="water-glints" aria-hidden="true"></div>
+          <svg id="trail" viewBox="0 0 2500 1600" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div id="points"></div>
+          <div id="riders"></div>
+          <div id="world-events" aria-hidden="true"></div>
+          <div class="map-shade"></div>
+        </div>
+      </div>
+      <header class="battle-header">
+        <button id="hero0" class="hero side0" data-hero="0"></button>
+        <div class="top-control">
+          <button data-do="help" class="tool" data-icon="help" aria-label="How to play" title="How to play (?)"></button>
+          <button data-do="log" class="tool" data-icon="log" aria-label="Battle log" title="Battle log (L)"></button>
+          <div id="round-panel">
+            <div class="round-inner">
+              <div id="round">Round 1</div>
+              <div id="whose-turn" aria-live="polite"></div>
+            </div>
+          </div>
+          <button id="sound" data-do="sound" class="tool" data-icon="sound" aria-label="Mute sound" title="Mute sound (M)"></button>
+          <button data-do="menu" class="tool" data-icon="menu" aria-label="Game menu" title="Game menu (Esc)"></button>
+        </div>
+        <button id="hero1" class="hero side1" data-hero="1"></button>
+      </header>
+      <div id="field">
+        <svg id="grid" viewBox="0 0 1300 733.3333" preserveAspectRatio="none" role="group" aria-label="Battle hexes"></svg>
+        <div id="objects"></div>
+        <div id="troops"></div>
+        <div id="effects" aria-hidden="true"></div>
+      </div>
+      <div id="party-switch" hidden aria-label="Commanders"></div>
+      <button id="net-state" data-do="room" hidden></button>
+      <div id="banner" role="status" hidden></div>
+      <div id="tip" role="tooltip" hidden></div>
+      <div id="cast-message" hidden></div>
+    </section>
+    <footer id="dock">
+      <button id="unit-info" class="unit-info" aria-label="Inspect active stack"></button>
+      <section id="timeline" aria-label="Turn order">
+        <div class="label-rule"><span>Turn Order</span></div>
+        <div id="queue"></div>
+        <div id="hint" role="status"></div>
+      </section>
+      <div id="commands">
+        <button data-do="book" class="command" aria-keyshortcuts="S" title="Open spellbook (S)"><img draggable="false" src="assets/icons/book.webp" alt=""><span>Spells</span></button>
+        <button data-do="wait" class="command" aria-keyshortcuts="W" title="Act later this round (W)"><img draggable="false" src="assets/icons/wait.webp" alt=""><span>Wait</span></button>
+        <button data-do="defend" class="command" aria-keyshortcuts="D" title="Reduce damage until next turn (D)"><img draggable="false" src="assets/icons/defend.webp" alt=""><span>Defend</span></button>
+      </div>
+    </footer>
+    <footer id="world-bar" hidden>
+      <section class="resources" aria-label="Treasury and movement">
+        <div class="treasury"><i class="coin"></i><strong id="balance"></strong><span id="income"></span></div>
+        <div class="travel-count"><span>Movement</span><b id="steps"></b></div>
+        <div id="step-bar"></div>
+      </section>
+      <section class="expedition">
+        <div class="label-rule"><span id="army-label">Your army</span></div>
+        <div id="warband"></div>
+        <div id="journey-hint" role="status"></div>
+      </section>
+      <div class="map-orders">
+        <button id="go-town" class="command" data-do="visit"><img alt="" src="assets/world/dawn.webp"><span>Town</span></button>
+        <button id="end-day" class="command" data-do="end"><img alt="" src="assets/icons/wait.webp"><span>End turn</span></button>
+      </div>
+    </footer>
+  </main>
+  <dialog id="panel" aria-labelledby="panel-title"></dialog>
+  <div id="town" hidden></div>
+  <div id="toast" role="status" hidden></div>
+  <noscript>Bannerfall requires JavaScript. Open this file in a modern browser with JavaScript enabled.</noscript>
+</body>
+</html>
