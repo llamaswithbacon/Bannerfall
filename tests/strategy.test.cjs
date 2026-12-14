@@ -949,3 +949,105 @@ test('full AI vs AI skirmishes stay 100% legal and finish before turn limit on 2
 function bActionsLimit(players) {
   return players === 2 ? 1200 : players === 4 ? 3500 : 9000;
 }
+
+test('accounts for packed 12-rank foreign town garrisons from world.js', () => {
+  const RealW = require(path.join(__dirname, '..', 'src', 'world.js'));
+  const w = RealW.create({ realm: 'vale', seed: 123, first: 0 });
+  const h = RealW.active(w);
+  const foeTown = w.sites.find(v => v.kind === 'town' && v.owner === 1);
+  // Pack 15 foreign tier-6 units in indices 6..11 (real world.js format, no site.foreign property)
+  foeTown.garrison = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15];
+  h.pos = RealW.board(w).neighbors[foeTown.pos][0];
+
+  const cmd = Strategy.choose(w, RealW);
+  assert.notEqual(cmd?.to, foeTown.pos, 'must recognize foreign garrison strength in 12-rank array');
+});
+
+test('avoids spawn-camping a weak Watch captain when enemy towns or needed reinforcements are available', () => {
+  const RealW = require(path.join(__dirname, '..', 'src', 'world.js'));
+  const w = RealW.create({ realm: 'crossroads', seed: 92843, first: 0 });
+  w.day = 25;
+  const h = RealW.active(w); // side 0
+  const map = RealW.board(w);
+  const myTown = RealW.towns(w, 0)[0];
+  const foeTown = RealW.towns(w, 1)[0];
+  // Clear side 1 heroes and spawn a weak Watch captain (6 tier-1s) within 1-turn move range of h
+  w.heroes = w.heroes.filter(u => u.side !== 1);
+  const paths = RealW.routes(w, h);
+  const captainPos = [...paths.keys()].find(pos => {
+    const p = paths.get(pos);
+    return p && p.length === 4 && !RealW.siteAt(w, pos) && !RealW.heroAt(w, pos) &&
+      RealW.distance(w, pos, myTown.pos) > 6;
+  });
+  assert.ok(captainPos != null);
+  w.heroes.push({
+    id: 57, side: 1, court: 1, pos: captainPos,
+    troops: [6, 0, 0, 0, 0, 0], moves: 5, mana: 10, relics: 0, shopDay: 0, shopTown: null, resting: false
+  });
+  // Place an undefended enemy town within 2 turns of h
+  const nearEnemyPos = [...paths.keys()].find(pos => {
+    const p = paths.get(pos);
+    return p && p.length === 6 && pos !== captainPos && !RealW.siteAt(w, pos) && !RealW.heroAt(w, pos);
+  });
+  if (nearEnemyPos != null) foeTown.pos = nearEnemyPos;
+  foeTown.garrison = [0, 0, 0, 0, 0, 0];
+  // Ensure h is strong enough to win and not adjacent to captain
+  h.troops = [20, 10, 5, 5, 0, 0];
+  const cmd = Strategy.choose(w, RealW);
+  assert.equal(cmd.type, 'travel');
+  assert.notEqual(cmd.to, captainPos, 'should not detour 4 steps to spawn-camp a weak Watch captain when an enemy town is within reach');
+});
+
+test('multi-hero war deconfliction spreads allied heroes across distinct enemy objectives', () => {
+  const RealW = require(path.join(__dirname, '..', 'src', 'world.js'));
+  const w = RealW.create({ realm: 'crossroads', seed: 404, first: 0 });
+  w.day = 15;
+  const h0 = RealW.active(w);
+  h0.troops = [30, 20, 10, 10, 8, 5];
+  const home = RealW.towns(w, 0)[0];
+  const enemyTowns = w.sites.filter(v => v.kind === 'town' && v.owner !== null && v.owner !== 0);
+  const tA = enemyTowns[0];
+  const tB = enemyTowns[1];
+  tA.garrison = [0, 0, 0, 0, 0, 0];
+  tB.garrison = [0, 0, 0, 0, 0, 0];
+
+  // Add a second strong allied hero right near tA, while h0 is closer to tB (or equidistant)
+  const pathsA = RealW.routes(w, { ...h0, pos: tA.pos });
+  const nearA = [...pathsA.keys()].find(p => p !== tA.pos && !RealW.siteAt(w, p) && !RealW.heroAt(w, p) && RealW.distance(w, p, tA.pos) === 3);
+  const h1 = {
+    id: RealW.commanders[1].id, side: 0, court: 0, pos: nearA,
+    troops: [30, 20, 10, 10, 8, 5], moves: 7, mana: 15, relics: 0, shopDay: 0, shopTown: null, resting: false
+  };
+  w.heroes.push(h1);
+  // Put h0 slightly farther from tA than h1, and closer to tB
+  const pathsB = RealW.routes(w, { ...h0, pos: tB.pos });
+  const nearB = [...pathsB.keys()].find(p => p !== tB.pos && p !== nearA && !RealW.siteAt(w, p) && !RealW.heroAt(w, p) && RealW.distance(w, p, tB.pos) === 6);
+  if (nearB != null) {
+    h0.pos = nearB;
+    const cmd = Strategy.choose(w, RealW);
+    assert.equal(cmd.type, 'travel');
+    const stepDistToB = RealW.distance(w, cmd.to, tB.pos);
+    assert.ok(stepDistToB < RealW.distance(w, nearB, tB.pos), 'h0 should head toward tB while h1 covers tA');
+  }
+  assert.ok(home);
+});
+
+test('world.js real campaigns on all four large maps finish decisively without Glasswater stalemate', () => {
+  const RealW = require(path.join(__dirname, '..', 'src', 'world.js'));
+  for (const m of Realms.catalog) {
+    const w = RealW.create({ realm: m.id, seed: 92843, first: m.players - 1 });
+    while (w.winner === null) {
+      const cmd = RealW.choose(w);
+      assert.ok(RealW.act(w, cmd), `${m.id} illegal cmd ${JSON.stringify(cmd)}`);
+      if (w.encounter) {
+        const s = RealW.battle(w);
+        while (s.winner === null) assert.ok(R.act(s, AI.choose(s)));
+        RealW.settle(w, s);
+        RealW.leaveBattle(w);
+      }
+      assert.ok(w.actions < 3000, `${m.id} exceeded 3000 actions`);
+    }
+    assert.equal(RealW.living(w).length, 1, `${m.id} ended with ${RealW.living(w).length} living seats`);
+    assert.equal(RealW.living(w)[0], w.winner);
+  }
+});
