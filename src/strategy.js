@@ -136,11 +136,12 @@
   }
 
   function effectiveMaxHeroes(prof, myTowns, enemyTowns, gold, hasUnbeatableTown) {
+    // On the largest realm, keep the difficulty's normal scouting party
+    // and invest surplus gold in outlying garrisons.
+    if (prof.players === 8) return prof.maxHeroes;
     let maxH = prof.maxHeroes;
     if (!prof.isEasy && myTowns.length >= 3) {
       if ((hasUnbeatableTown && gold >= 3000) || gold >= 5500) {
-        maxH = Math.min(prof.players >= 8 ? 5 : 4, myTowns.length);
-      } else if (prof.players >= 8 && gold >= 2800 && myTowns.length >= 5) {
         maxH = Math.min(4, myTowns.length);
       }
     }
@@ -338,7 +339,7 @@
     const shouldRecruit = !skipSpend && (hasVisitor || opts.allowRemoteRecruit);
     const visitorMight = opts.visitorHero ? heroTroopStrength(W, E, opts.visitorHero) : 0;
     const leaveGuard = Boolean(hasVisitor && !opts.recoveryOnly && !opts.urgentDefense &&
-      w.day >= 6 && visitorMight >= 2500 && gold >= 2200 && w.heroes.some(e => e.side !== side));
+      w.day >= 6 && visitorMight >= 2500 && gold >= 2200 && (w.sight || w.heroes.some(e => e.side !== side)));
     if (shouldRecruit) {
       const maxTypes = hasVisitor ? (6 + slots) : slots;
       const frontCount = nextPlan.troops[0] + nextPlan.troops[2] + nextPlan.troops[3] +
@@ -518,7 +519,7 @@
       }
     }
 
-    // 4. Remote dwelling construction when rich & no hero right outside (do not hoard troops in unthreatened garrisons)
+    // 4. Keep reserves at distant gates before raiders come into sight.
     if (gold >= 1600) {
       for (const town of myTowns) {
         if (W.heroAt(w, town.pos)) continue;
@@ -527,7 +528,8 @@
         const cmd = planTownOrder(w, W, E, D, town, prof, {
           allowHire: false,
           allowBuild: true,
-          allowRemoteRecruit: false,
+          allowRemoteRecruit: Boolean(w.sight && !heroNearby && gold >= 5000 &&
+            townDefensePower(w,W,E,D,town) < 3500),
           urgentDefense: false
         });
         if (cmd) return cmd;
@@ -595,6 +597,15 @@
     }
 
     const paths = W.routes(w, h);
+    // A diagonal move can exceed the circular sight radius. Stop on the
+    // last visible step and reassess newly uncovered guards and armies.
+    function visibleStep(path) {
+      const n = Math.min(h.moves, path.length);
+      if (w.sight) for (let i = 0; i < n; i++) {
+        if (!w.sight.visible(path[i])) return i;
+      }
+      return n;
+    }
     const dist = pos => {
       const p = paths.get(pos);
       return p ? p.length : Infinity;
@@ -602,7 +613,9 @@
     const legalTravel = to => to != null && to !== h.pos && (W.heroAt(w, to)?.side !== side);
     const go = dest => {
       if (!legalTravel(dest)) return null;
-      const cmd = W.orderTo(w, dest, paths);
+      const path = paths.get(dest);
+      if (!path) return null;
+      const cmd = w.sight ? {type:'travel',to:path[visibleStep(path)-1]} : W.orderTo(w, dest, paths);
       if (!cmd || cmd.type !== 'travel' || !legalTravel(cmd.to)) return null;
       return cmd;
     };
@@ -666,6 +679,8 @@
         if (ea !== eb) return ea - eb;
         return townDefensePower(w, W, E, D, a) - townDefensePower(w, W, E, D, b) || dist(a.pos) - dist(b.pos);
       });
+    const intercept = w.sight && enemies.find(e=>dist(e.pos)<=h.moves && canBeatHero(e) && heroPower(W,E,e)>=350);
+    if (intercept) return go(intercept.pos);
     if (nearTowns.length) {
       const move = go(nearTowns[0].pos);
       if (move) return move;
@@ -705,7 +720,7 @@
       if (!legalTravel(dest)) return null;
       const path = paths.get(dest);
       if (!path || !path.length) return null;
-      for (let i = Math.min(h.moves, path.length) - 1; i >= 0; i--) {
+      for (let i = visibleStep(path) - 1; i >= 0; i--) {
         const step = path[i];
         if (!isExposed(step) && legalTravel(step)) return { type: 'travel', to: step };
       }
@@ -854,6 +869,7 @@
       const nearbyPickup = d <= 3 && pot >= Math.max(300, myPower * 0.35);
       const stallReinforce = hasUnbeatableTown && pot >= Math.max(450, myPower * 0.35) &&
         (myPower + pot >= hardestEnemyTownDef * 0.65 || pot >= myPower * 0.55);
+      if (w.sight && !nearbyPickup && !stallReinforce && myPower > 1200 && pot < myPower*0.5) continue;
       if (!nearbyPickup && !stallReinforce && hasRealWarTarget && w.day >= prof.launchDay && d > h.moves && myPower > 700) continue;
       let base = Math.min(34, pot / 18);
       if (w.day === 1) base += 28;
@@ -861,6 +877,29 @@
       if (nearbyPickup) base = Math.max(base, 95 + Math.min(80, pot / 15));
       else if (stallReinforce) base = Math.max(base, Math.min(125, 50 + pot / 25)) * warDeconflictFactor(t.pos, 0);
       addCandidate(t.pos, base, (nearbyPickup || stallReinforce) ? 0.08 : 0.22, true);
+    }
+
+    // Scout from reachable, known ground. Sample a ring within the
+    // commander's sight to favour broad frontiers over small gaps.
+    if (w.sight && (!hasRealWarTarget || !isMain && !enemyTowns.length)) {
+      const {cols,rows} = W.board(w);
+      const ring = [[5,0],[-5,0],[0,5],[0,-5],[3,4],[3,-4],[-3,4],[-3,-4],[4,3],[4,-3],[-4,3],[-4,-3]];
+      const occupied = new Set([...w.sites.filter(t=>!t.spent),...w.heroes].map(t=>t.pos));
+      let best = 0, goal;
+      for (const pos of paths.keys()) {
+        if (occupied.has(pos)) continue;
+        const x = pos % cols, y = Math.floor(pos / cols);
+        let gain = 0;
+        for (const [dx,dy] of ring) {
+          if (x+dx>=0 && x+dx<cols && y+dy>=0 && y+dy<rows && !w.sight.explored(pos+dy*cols+dx)) gain++;
+        }
+        if (!gain) continue;
+        const spread = otherAllies.some(u=>W.distance(w,u.pos,pos)<5) ? 0.4 : 1;
+        const road = w.sight.road(pos);
+        const score = (12 + gain*6) * (road ? 1.6 : 1) * spread / (1 + dist(pos)*0.085);
+        if (score>best) {best=score;goal=pos;}
+      }
+      if (goal!=null) addCandidate(goal, best * (isMain ? 1 : 1.45), 0, true);
     }
 
     candidates.sort((a, b) => b.score - a.score || dist(a.pos) - dist(b.pos) || a.pos - b.pos);

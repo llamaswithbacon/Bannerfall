@@ -16,7 +16,7 @@
   }
   function update(w,W,events=[]){
     const board=W.board(w);
-    for(const side of w.config.humans){
+    for(const side of w.players.keys()){
       const p=w.players[side],mask=sight(w,side,board);
       for(const e of events)if(e.type==='travel'&&e.side===side){
         light(mask,board,e.from,HERO);
@@ -39,7 +39,10 @@
     const sites=[];
     for(const t of w.sites){
       if(visible(t.pos))sites.push(t);
-      else if(explored(t.pos)&&p.landmarks?.[t.pos])sites.push({...t,...p.landmarks[t.pos]});
+      else if(explored(t.pos)&&p.landmarks?.[t.pos]){
+        const {pos,kind,name,house,homeSide}=t;
+        sites.push({pos,kind,name,house,homeSide,...p.landmarks[pos]});
+      }
     }
     function paint(ctx,width,height,pad=0){
       const dx=width/board.cols,dy=height/board.rows;
@@ -52,7 +55,8 @@
         }
       }
     }
-    return {visible,explored,sites,paint};
+    const road=t=>explored(t)&&(board.terrain?.[t]==='road'||board.terrain?.[t]==='bridge');
+    return {visible,explored,sites,paint,road};
   }
   root.BannerVision={update,view,TOWN,HERO};
   if(typeof module!=='undefined')module.exports=root.BannerVision;

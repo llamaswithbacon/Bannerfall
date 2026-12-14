@@ -86,7 +86,11 @@ test('early start, a missing player, reconnecting and a voluntary departure pres
   assert.equal(l.send(0,'leave').phase,'closed');
   assert.equal(l.send(3,'sync').phase,'closed');
 });
-test('a mixed online match runs through tactical orders, eliminations, rematch votes and restart',()=>{
+test('a mixed online match runs through tactical orders, eliminations, rematch votes and restart',t=>{
+  // This test needs a conquest to exercise elimination and rematch. A
+  // random fog-of-war match can legitimately end in a day-limit draw.
+  const create=W.create;
+  t.mock.method(W,'create',cfg=>create({...cfg,seed:2}));
   const humans=[4,1,6],l=lobby(humans);
   l.join(6);let p=l.join(1),duels=0,commands=0;
   while(p.phase!=='finished'){

@@ -8,7 +8,7 @@ A turn-based fantasy strategy game for one to eight players. Lead your banner ac
 
 Choose **New game**, **Private match** or **Quick battle** on the title screen. Continue a saved adventure or battle there, or use **Esc → Title screen** during local play.
 
-Towns reveal a radius of four tiles and commanders reveal five. Unexplored land is black. Grey land shows the last known landmarks, with enemy commanders hidden until spotted again. Each human player has separate exploration on the map and minimap. The computer and private match clients still have access to the full game state.
+Towns reveal a radius of four tiles and commanders reveal five. Unexplored land is black. Grey land shows the last known landmarks, with enemy commanders hidden until spotted again. Each banner has its own exploration history. Computer players scout along known roads, remember landmarks, and lose sight of armies that leave their view. In older saves computers start with the ground they can currently see. Private match clients still receive the full game state.
 
 After combat, the report lists each side’s starting forces, losses and survivors by troop type. Retreats list deserters separately.
 

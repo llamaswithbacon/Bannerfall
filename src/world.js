@@ -357,7 +357,7 @@
       const t=queue[i];
       if(t!==h.pos&&stops.has(t)) continue;
       for(const n of links[t]){
-        if(prev[n]!==-1) continue;
+        if(prev[n]!==-1||w.sight&&!w.sight.explored(n)) continue;
         prev[n]=t;queue.push(n);
       }
     }
@@ -719,7 +719,16 @@
   function choose(w){
     if(!free(w))return null;
     const strategy=root.BannerStrategy||(typeof require==='function'?require('./strategy.js'):null);
-    return strategy.choose(w,api);
+    // Plan from the same information as the map. The command hall still
+    // reports availability for local officers serving elsewhere.
+    const side=w.side,sight=vision(w,side);
+    const view={config:w.config,day:w.day,side,winner:w.winner,sight,
+      players:w.players.map((p,i)=>i===side?p:{defeated:p.defeated}),
+      heroes:w.heroes.filter(h=>sight.visible(h.pos)),sites:sight.sites};
+    const {cols,rows,players}=board(w);
+    const rules={...api,board:()=>({cols,rows,players}),
+      offers:(_,seat,pos)=>seat===side?offers(w,side,pos):[]};
+    return strategy.choose(view,rules);
   }
   // Simulate fights that involve no human banner with the very same
   // tactical rules. A human defending a town always commands its garrison.
@@ -753,7 +762,7 @@
       }
     }
     if(w.domains===1){
-      if(w.config.humans?.some(i=>!w.players[i]?.explored))V.update(w,api);
+      if(w.players.some(p=>!p.explored||!p.landmarks))V.update(w,api);
       return;
     }
     const map=board(w);

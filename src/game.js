@@ -429,7 +429,7 @@
       ['shield','Manage town','Open Town from anywhere. Build or expand once per town each day. Troops restock weekly. Ride home to refill mana and move troops between a commander and four garrison slots.'],
       ['star','Hire commanders','Open the Command hall in town. Each hire brings troops and moves independently. Use the small portraits to switch commanders.'],
       ['link','Transfer troops','Select an adjacent friendly commander to trade. Move the sliders to divide each stack. Each leader must keep at least one troop.'],
-      ['eye','Fog of war','Towns reveal four tiles around them and commanders reveal five. Black ground is unexplored. Grey ground shows landmarks as you last saw them.'],
+      ['eye','Fog of war','Towns reveal four tiles around them and commanders reveal five. Black ground is unexplored. Grey ground shows landmarks as you last saw them. Computer players have the same sight limits.'],
       ['eye','Explore','Chests yield 550 gold. Mines add 250 per day until captured. A windmill grants 3 steps once per week. Fight shrine wardens for gold and a relic.'],
       ['shield','Guarded rewards','Wild monsters stay at their post. Defeat them to claim the treasure, mine or town. Survivors guard the site until another challenger wins.'],
       ['sword','Start a battle','Choose a rival commander and ride to their position. Review both armies before engaging. Survivors and remaining mana carry over after combat.'],
