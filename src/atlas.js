@@ -25,6 +25,8 @@
     ctx.fillStyle='#21382e';ctx.fillRect(0,0,width,height);
     if(preview?.naturalWidth)ctx.drawImage(preview,0,0,width,height);
     ctx.fillStyle='#040a1b44';ctx.fillRect(0,0,width,height);
+    const sight=W.vision?.(w,own);
+    sight?.paint(ctx,width,height);
     const at=pos=>[(pos%board.cols+.5)*dx,(Math.floor(pos/board.cols)+.5)*dy];
     function keep(x,y){
       ctx.moveTo(x-8,y+6);ctx.lineTo(x-8,y-6);ctx.lineTo(x-4,y-6);ctx.lineTo(x-4,y-2);
@@ -34,7 +36,7 @@
     }
     // Every town is charted. Independent keeps are pale stone, a red spark
     // marks one with defenders and a gold halo marks the ones you hold.
-    for(const site of w.sites){
+    for(const site of sight?.sites||w.sites){
       if(site.kind!=='town'||site.spent)continue;
       const [x,y]=at(site.pos),neutral=site.owner==null;
       if(site.owner===own){
@@ -50,6 +52,7 @@
       }
     }
     for(const h of w.heroes){
+      if(sight&&!sight.visible(h.pos))continue;
       const [x,y]=at(h.pos),spotlight=h.id===focusId;
       ctx.beginPath();ctx.arc(x,y,spotlight?7:5,0,2*Math.PI);
       ctx.fillStyle=W.banner(h.side).color;ctx.strokeStyle='#08101a';ctx.lineWidth=2.8;
@@ -81,9 +84,9 @@
     if(hero)return hero;
     const seat=townOf(own);
     if(seat)return {id:'town-'+own+'-'+seat.pos,pos:seat.pos};
-    const other=W.active(w);
+    const other=!W.vision&&W.active(w);
     if(other)return other;
-    const theirs=townOf(w.side);
+    const theirs=!W.vision&&townOf(w.side);
     if(theirs)return {id:'town-'+w.side+'-'+theirs.pos,pos:theirs.pos};
     return {id:'realm',pos:Math.floor(board.rows/2)*board.cols+Math.floor(board.cols/2)};
   }

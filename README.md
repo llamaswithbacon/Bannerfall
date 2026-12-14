@@ -2,9 +2,15 @@
 
 A turn-based fantasy strategy game for one to eight players. Lead your banner across an overworld, seize towns, hire commanders and meet your rivals on a hex battlefield. Each game is a self-contained match.
 
-**[Play the overworld](https://llamaswithbacon.github.io/Bannerfall/)** · **[Jump into a quick battle](https://llamaswithbacon.github.io/Bannerfall/#quick)** · [Download the game](https://github.com/llamaswithbacon/Bannerfall/archive/refs/heads/main.zip)
+**[Play Bannerfall](https://llamaswithbacon.github.io/Bannerfall/)** · **[Jump into a quick battle](https://llamaswithbacon.github.io/Bannerfall/#quick)** · [Download the game](https://github.com/llamaswithbacon/Bannerfall/archive/refs/heads/main.zip)
 
 ![Dawnspire and the Hollow Court face one another across the Shattered Vale](docs/vale.webp)
+
+Choose **New game**, **Private match** or **Quick battle** on the title screen. Continue a saved adventure or battle there, or use **Esc → Title screen** during local play.
+
+Towns reveal a radius of four tiles and commanders reveal five. Unexplored land is black. Grey land shows the last known landmarks, with enemy commanders hidden until spotted again. Each human player has separate exploration on the map and minimap. The computer and private match clients still have access to the full game state.
+
+After combat, the report lists each side’s starting forces, losses and survivors by troop type. Retreats list deserters separately.
 
 ## Choose a realm
 
@@ -20,7 +26,7 @@ On the larger maps, choose one to eight human players up to the map’s capacity
 
 ## Play with a friend
 
-1. Open [Bannerfall](https://llamaswithbacon.github.io/Bannerfall/) in a modern browser. Open the menu at the top right or press **Esc**.
+1. Open [Bannerfall](https://llamaswithbacon.github.io/Bannerfall/) in a modern browser.
 2. Choose **Private match → Host a match**. Select **Overworld** or **Quick battle**, then pick your realm and banner. On larger maps, mark each seat as a guest or a computer player. Then choose **Create invite**.
 3. Choose **Copy link** and send it privately to your guests. Every guest uses the same link and chooses an open seat. Guests can open the invitation in a browser. **Copy code** also works. Paste it into **Private match → Join a friend**.
 4. The match begins when every guest seat is filled. The host can also choose **Start now** to give empty seats to the computer.

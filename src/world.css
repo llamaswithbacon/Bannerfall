@@ -292,3 +292,7 @@
 #atlas.folded{width:auto;padding:0}
 #atlas.folded #overview,#atlas.folded .atlas-row{display:none}
 #atlas.folded #fold-map{position:static;padding:0;width:56px;font:600 14px var(--title);border:0}
+.fog-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:2}
+#fog{position:absolute;filter:blur(calc(var(--item)*.14))}
+#points .remembered{filter:grayscale(.92);opacity:.62}
+#panel.handoff::backdrop{background:#070d17}

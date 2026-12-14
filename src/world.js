@@ -265,6 +265,8 @@
     }
   }
   const newSite=(v,count)=>({...v,spent:false,visited:Array(count).fill(0)});
+  const V=root.BannerVision||require('./vision.js');
+  const vision=(w,side)=>V.view(w,side,api);
   function create(cfg={}) {
     const config=configure(cfg),map=mapFor(config.realm);
     const heroes=[],players=[];
@@ -279,6 +281,7 @@
     let number=0;
     for(const site of w.sites)if(site.kind==='town')equipTown(site,site.homeSide===null?number++:0);
     placeGuards(w);
+    V.update(w,api);
     return w;
   }
   function visit(w,side=w.side,pos) {
@@ -399,6 +402,7 @@
     if(w.winner!==null||w.players[side]?.defeated!==false||w.encounter&&!w.encounter.resolved)return false;
     eliminate(w,side,'concede');w.actions++;
     if(w.side===side&&w.winner===null)nextTurn(w);
+    V.update(w,api);
     return true;
   }
   function nextTurn(w) {
@@ -583,6 +587,7 @@
     } else return null;
     if(!events) return null;
     w.actions++;
+    V.update(w,api,events);
     return events;
   }
 
@@ -648,6 +653,7 @@
     }
     note(w,side,commanders[id].name+' retreated with '+describeArmy(troops,side)+'.');
     w.actions++;
+    V.update(w,api);
     return R.withdraw(s,plan);
   }
   function removeHero(w,h){
@@ -700,6 +706,7 @@
       }else if(site)dealWithSite(w,h,site,[]);
     }
     for(const side of enc.sides)checkDefeat(w,side,s.reason==='concede'?'concede':'conquest');
+    V.update(w,api);
     return true;
   }
   function leaveBattle(w) {
@@ -745,7 +752,10 @@
         if(e.kind==='shrine')e.sides[1-e.side]=null;
       }
     }
-    if(w.domains===1)return;
+    if(w.domains===1){
+      if(w.config.humans?.some(i=>!w.players[i]?.explored))V.update(w,api);
+      return;
+    }
     const map=board(w);
     for(const [i,base] of map.sites.entries()){
       if(i===w.sites.length&&base.kind==='town'&&base.homeSide===null)w.sites.push(newSite(base,map.players));
@@ -767,6 +777,7 @@
     }
     if(!w.wilds&&w.actions===0)placeGuards(w);
     w.domains=1;
+    V.update(w,api);
   }
   function validSave(w) {
     try{
@@ -826,7 +837,7 @@
       });
     }catch{return false;}
   }
-  const api={COLS,ROWS,MOVES,BASE_GOLD,MINE_GOLD,tile,col,row,mirror,homes,tiles,passable,blocked,
+  const api={vision,COLS,ROWS,MOVES,BASE_GOLD,MINE_GOLD,tile,col,row,mirror,homes,tiles,passable,blocked,
     board,maps,mapFor,configure,limit,living,isHuman,battleSeat,concede,upgrade,home,town,towns,rallyPoints,distance,banner,banners,faction,garrison,visitor,unit,ranks,
     guardType,guardName,retreatPlan,battleOrder,
     neighbors,catalogs,create,siteAt,heroAt,income,week,free,visit,routes,orderTo,act,battle,settle,

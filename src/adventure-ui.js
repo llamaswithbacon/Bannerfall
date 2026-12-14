@@ -14,7 +14,7 @@
       const w=world();
       const h=W.byId(w,id);
       if(!h) return;
-      const a=W.active(w), info=W.leader(h), group=W.party(w,h.side);
+      const a=W.active(w), info=W.leader(h), group=W.party(w,h.side).filter(u=>root.BannerMap?.visible?.(u.pos)??true);
       const own=allowed()&&h.side===w.side;
       const trades=own&&a?group.filter(u=>u!==a && (h===a||u===h) && W.nextTo(a,u,w)):[];
       const first=a&&W.leader(a);

@@ -20,7 +20,7 @@
 .panel .close:hover{color:white;background:#324357}
 .panel-heading{margin:0 0 14px}
 .panel .kicker{font:700 13px/1.2 var(--body);color:#d6b878;letter-spacing:.215em;text-transform:uppercase;margin:0 24px 7px}
-.panel h1,.panel h3,.panel .btn,.panel .factions b,.panel .maps span,.spell-choice b,.losses b{font-family:var(--title);color:var(--pale);font-weight:600}
+.panel h1,.panel h3,.panel .btn,.panel .factions b,.panel .maps span,.spell-choice b{font-family:var(--title);color:var(--pale);font-weight:600}
 .panel h1{font-size:clamp(23px,2.4vw,34px);line-height:1.13;text-shadow:0 2px 4px #020204;margin:0 20px}
 .panel h3{font-size:17px;line-height:1.2}
 .panel .ornament{width:220px;max-width:60%;height:15px;color:#d2ac66;margin:7px auto 0}
@@ -94,7 +94,7 @@
 .segments button{flex:1;min-height:32px;padding:4px 6px;color:#c0c9d1;font-size:16px;border:1px solid transparent}
 .segments button:hover{color:#fff}
 .segments button[aria-pressed=true]{background:linear-gradient(#354662,#1e3047);border:1px solid #d6ad65ab;color:#ffe7b3}
-.factions,.maps,.losses{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.factions,.maps{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .factions button{position:relative;display:flex;align-items:center;text-align:left;gap:12px;border:1px solid #92733f69;background:#08111fb3;padding:8px 10px;border-radius:3px}
 .factions button[aria-pressed=true],.factions button:not(:disabled):hover,.no-choice button{background:linear-gradient(105deg,var(--deep),#0d1521 99%);border-color:var(--accent)}
 .factions img{width:clamp(44px,8vh,74px);border-radius:50%;border:2px solid var(--brass)}
@@ -109,9 +109,6 @@ p.centered{text-align:center}
 .maps button span{display:block;font-size:15px;padding:7px 4px}
 .maps button:hover,.maps button[aria-pressed=true]{border-color:#f2ca78;box-shadow:0 0 0 1px #f2ca78}
 .maps button[aria-pressed=true] span{color:var(--gold);background:#28364a}
-.losses{margin:20px 0 5px}
-.losses>div{background:#0812209c;border:1px solid var(--edge);padding:12px 5px;font-size:16px}
-.losses b{display:block;color:var(--accent);margin-bottom:3px}
 .instructions{text-align:left;margin:18px auto;font-size:18px}
 .instructions p{margin-bottom:13px}
 .instructions b,.instructions strong{color:var(--gold)}
@@ -154,7 +151,7 @@ p.centered{text-align:center}
   .spell-choice b{font-size:15px}.spell-choice span span{font-size:15px}.spell-choice strong{font-size:15px}
   .rule-grid p{font-size:16px}.panel .keyboard{display:none}
   .panel .option-row{gap:5px}.panel .toggle{font-size:15px;gap:5px}
-  .losses b{font-size:14px}.losses>div{font-size:14px}
+
   .inspect-grid{font-size:14px}
 }
 

@@ -7,31 +7,36 @@
   <meta name="referrer" content="no-referrer">
   <title>Bannerfall · Fantasy Skirmish</title>
   <link rel="icon" href="assets/icons/defend.webp">
-  <link rel="preload" href="assets/world/valley.webp" as="image">
-  <link rel="stylesheet" href="src/game.css?v=realms1">
-  <link rel="stylesheet" href="src/world.css?v=realms1">
-  <link rel="stylesheet" href="src/panels.css?v=realms1">
-  <link rel="stylesheet" href="src/scouting.css?v=realms1">
-  <link rel="stylesheet" href="src/town.css?v=realms1">
-  <script defer src="src/data.js?v=realms1"></script>
-  <script defer src="src/engine.js?v=realms1"></script>
-  <script defer src="src/ai.js?v=realms1"></script>
-  <script defer src="src/audio.js?v=realms1"></script>
-  <script defer src="src/town.js?v=realms1"></script>
-  <script defer src="src/realms.js?v=realms1"></script>
-  <script defer src="src/strategy.js?v=realms1"></script>
-  <script defer src="src/world.js?v=realms1"></script>
-  <script defer src="src/session.js?v=realms1"></script>
-  <script defer src="src/direct.js?v=realms1"></script>
-  <script defer src="src/online.js?v=realms1"></script>
-  <script defer src="src/art.js?v=realms1"></script>
-  <script defer src="src/field.js?v=realms1"></script>
-  <script defer src="src/atlas.js?v=realms1"></script>
-  <script defer src="src/map-view.js?v=realms1"></script>
-  <script defer src="src/adventure-ui.js?v=realms1"></script>
-  <script defer src="src/game.js?v=realms1"></script>
+  <link rel="stylesheet" href="src/game.css?v=mist1">
+  <link rel="stylesheet" href="src/world.css?v=mist1">
+  <link rel="stylesheet" href="src/panels.css?v=mist1">
+  <link rel="stylesheet" href="src/scouting.css?v=mist1">
+  <link rel="stylesheet" href="src/town.css?v=mist1">
+  <link rel="stylesheet" href="src/title.css?v=mist1">
+  <link rel="stylesheet" href="src/casualties.css?v=mist1">
+  <script defer src="src/vision.js?v=mist1"></script>
+  <script defer src="src/data.js?v=mist1"></script>
+  <script defer src="src/engine.js?v=mist1"></script>
+  <script defer src="src/ai.js?v=mist1"></script>
+  <script defer src="src/audio.js?v=mist1"></script>
+  <script defer src="src/town.js?v=mist1"></script>
+  <script defer src="src/realms.js?v=mist1"></script>
+  <script defer src="src/strategy.js?v=mist1"></script>
+  <script defer src="src/world.js?v=mist1"></script>
+  <script defer src="src/session.js?v=mist1"></script>
+  <script defer src="src/direct.js?v=mist1"></script>
+  <script defer src="src/online.js?v=mist1"></script>
+  <script defer src="src/art.js?v=mist1"></script>
+  <script defer src="src/field.js?v=mist1"></script>
+  <script defer src="src/atlas.js?v=mist1"></script>
+  <script defer src="src/map-view.js?v=mist1"></script>
+  <script defer src="src/adventure-ui.js?v=mist1"></script>
+  <script defer src="src/casualties.js?v=mist1"></script>
+  <script defer src="src/title.js?v=mist1"></script>
+  <script defer src="src/game.js?v=mist1"></script>
 </head>
 <body>
+  <section id="launch" aria-label="Bannerfall main menu" hidden></section>
   <main id="game" aria-label="Bannerfall skirmish">
     <section id="arena" aria-label="Battlefield">
       <div id="landscape"></div>
@@ -42,6 +47,7 @@
           <div id="terrain" aria-hidden="true"></div>
           <div class="water-glints" aria-hidden="true"></div>
           <svg id="trail" viewBox="0 0 2500 1600" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div class="fog-layer" aria-hidden="true"><canvas id="fog"></canvas></div>
           <div id="points"></div>
           <div id="riders"></div>
           <div id="world-events" aria-hidden="true"></div>

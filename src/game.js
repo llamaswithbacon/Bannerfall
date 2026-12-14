@@ -82,7 +82,41 @@
     ctrl('sound').setAttribute('aria-label',ctrl('sound').title);
     $('field').classList.toggle('no-lines',!prefs.grid);
   }
+  const launch=$('launch');
+  let lastViewer=null;
+  function enterGame(){
+    launch.hidden=true;
+    $('game').inert=!town.hidden;
+    lastViewer=null;
+  }
+  function titleScreen(){
+    prepare();setConnection();
+    try{if(location.hash==='#quick')history.replaceState(null,'',location.href.split('#')[0]);}catch{}
+    const saved=storage.read('adventure-v2'),battle=storage.read('battle-v1');
+    const w=saved?.world;
+    const adventure=W.validSave(w)&&w.winner===null&&(!w.encounter||validBattle(saved.state))?
+      {day:w.day,map:W.board(w).name}:null;
+    const quick=validBattle(battle)&&battle.winner===null?{round:battle.round,map:D.maps[battle.config.map].name}:null;
+    launch.innerHTML=root.BannerTitle.render({adventure,quick});
+    $('game').inert=true;
+    launch.hidden=false;
+    launch.querySelector('button')?.focus({preventScroll:true});
+  }
+  launch.addEventListener('click',e=>{
+    const choice=e.target.closest('[data-launch]')?.dataset.launch;
+    if(!choice)return;
+    audio.unlock();
+    if(choice.startsWith('resume')){
+      if(!load(choice==='resume'))return titleScreen();
+      enterGame();prepare();rememberMode();draw();
+      if(finished())results();else waitForTurn();
+      return;
+    }
+    draft.world=choice!=='quick';draft.town=false;
+    if(choice==='private')host();else setup(false);
+  });
   function waitForTurn() {
+    if(!launch.hidden)return;
     clearTimeout(timer);
     const online=playingOnline();
     if(busy||!town.hidden||finished())return;
@@ -147,7 +181,16 @@
     ctrl('log').setAttribute('aria-label',ctrl('log').title);
     audio.setScene(map?'world':'battle');
     setConnection();
-    if(map) return M.render(world,canPlay(),humanSide(),controller);
+    if(map){
+      const local=world.config.mode==='hotseat';
+      const seat=local?(W.isHuman(world,world.side)?world.side:lastViewer??humanSide()):humanSide();
+      if(local&&lastViewer!==null&&seat!==lastViewer&&!finished()){
+        show('handoff','Day '+world.day,'Player '+(seat+1),
+          '<p class="intro">Pass the device to '+W.banner(seat).name+'.</p><div class="actions">'+btn('close-turn','Ready','primary')+'</div>',{fixed:true,small:true});
+      }
+      lastViewer=seat;
+      return M.render(world,canPlay(),seat,controller);
+    }
     const a=R.active(s);
     for(const i of [0,1]){
       const info=fighter(i),el=$('hero'+i);
@@ -231,7 +274,7 @@
     F.reset();M.reset();
   }
   function start(options) {
-    prepare();
+    enterGame();prepare();
     const cfg={...options,seed:seed()};
     world=cfg.world?W.create(cfg):null;
     s=world?null:R.create(cfg);
@@ -239,7 +282,7 @@
   }
   function rememberMode(){
     if(location.protocol==='file:'||!room.available()) {
-      try{history.replaceState(null,'',location.href.split('#')[0]+(world?'':'#quick'));}catch{/* A local file may disallow this. */}
+      try{history.replaceState(null,'',location.href.split('#')[0]);}catch{/* A local file may disallow this. */}
     }
   }
   async function worldCommand(cmd,computer=false) {
@@ -271,7 +314,7 @@
       if(finished()) return endBattle();
       if(onMap()&&before.side===world.side&&events.some(e=>e.type==='visit')&&canPlay()) return visitTown();
       const guardians=events.find(e=>e.type==='guardians');
-      if(guardians) toast(guardians.text);
+      if(guardians&&events.some(e=>e.type==='travel'&&M.visible(e.path.at(-1))))toast(guardians.text);
       const dawn=events.find(e=>e.type==='dawn');
       if(dawn) announce(`Day ${world.day}${dawn.growth?' · New recruits':''}`);
       else if(events.some(e=>e.type==='turn')&&isHuman()) audio.play('turn');
@@ -369,7 +412,7 @@
         ${btn('close',map?'Return to map':ended?'View battlefield':'Resume battle','primary')}
         ${online?btn('room',icon('link')+' Match details'):`<div class="pair">${btn('setup','New game')}${btn(world?'quick':'adventure',world?'Quick battle':'Overworld')}</div>`}
         ${!online && other && (world?other.winner:other.world?.winner)===null?btn('resume-other',world?'Continue quick battle':'Continue overworld'):''}
-        ${online?'':btn('host',icon('link')+' Private match')}
+        ${online?'':'<div class="pair">'+btn('host',icon('link')+' Private match')+btn('title','Title screen')+'</div>'}
         <div class="pair">${btn('help','How to play')}${btn('log',map?'Adventure log':'Battle log')}</div>
         ${ended?btn('results',map?'Match results':'Battle results'):online?(!world?.players[humanSide()].defeated&&(map||s.seats?.includes(humanSide())||!world)?btn('surrender','Concede match','danger'):''):!map&&config().mode==='solo'?btn('auto',icon('auto')+(auto?' Take control':' Auto battle')):''}
       </div>
@@ -386,6 +429,7 @@
       ['shield','Manage town','Open Town from anywhere. Build or expand once per town each day. Troops restock weekly. Ride home to refill mana and move troops between a commander and four garrison slots.'],
       ['star','Hire commanders','Open the Command hall in town. Each hire brings troops and moves independently. Use the small portraits to switch commanders.'],
       ['link','Transfer troops','Select an adjacent friendly commander to trade. Move the sliders to divide each stack. Each leader must keep at least one troop.'],
+      ['eye','Fog of war','Towns reveal four tiles around them and commanders reveal five. Black ground is unexplored. Grey ground shows landmarks as you last saw them.'],
       ['eye','Explore','Chests yield 550 gold. Mines add 250 per day until captured. A windmill grants 3 steps once per week. Fight shrine wardens for gold and a relic.'],
       ['shield','Guarded rewards','Wild monsters stay at their post. Defeat them to claim the treasure, mine or town. Survivors guard the site until another challenger wins.'],
       ['sword','Start a battle','Choose a rival commander and ride to their position. Review both armies before engaging. Survivors and remaining mana carry over after combat.'],
@@ -407,7 +451,7 @@
   }
   function log() {
     const fromMenu=modal==='menu',map=onMap(),done=finished();
-    const rows=[...(map?world:s).history].reverse();
+    const rows=[...(map?world:s).history].filter(row=>!map||row.side===M.viewer()).reverse();
     const key=map?'day':'round';
     show('log',map?W.board(world).name:D.maps[s.config.map].name,map?'Adventure log':'Battle log',`
       <div class="log-list">${rows.length?rows.map((row,i)=>`${i===0||rows[i-1][key]!==row[key]?`<h3>${map?'Day':'Round'} ${row[key]}</h3>`:''}<p class="side${row.side}">${esc(row.text)}</p>`).join(''):`<p class="empty">${map?'The road awaits. Travels and discoveries will appear here.':'The armies stand ready. Battle events will appear here.'}</p>`}</div>
@@ -430,7 +474,9 @@
   function hero(side) {
     if(onMap()){
       const h=W.active(world,side);
-      if(h) journey.details(h.id);
+      const seen=h&&M.visible(h.pos)?h:W.party(world,side).find(u=>M.visible(u.pos));
+      if(seen) journey.details(seen.id);
+      else if(side!==M.viewer())toast('No commander in sight.');
       else if(side===world.side && canPlay()) M.goTown();
       return;
     }
@@ -563,7 +609,7 @@
   }
   function resetTown() {
     townCleanup?.();townCleanup=null;town.hidden=true;
-    $('game').inert=false;
+    $('game').inert=!launch.hidden;
     audio.setScene(onMap()?'world':'battle');
   }
   function openTown(cfg,online=false) {
@@ -649,14 +695,7 @@
     show('results',label,title,`
       ${draw?'':`<img class="captain-art" src="${art}" alt="">`}
       <p class="intro">${reason}</p>
-      ${map?'':`<div class="losses">${D.factions.map((f,i)=>{
-        const side=s.units.filter(u=>u.side===i),left=s.withdrawals?.find(r=>r.flank===i);
-        const total=force(s.config.armies[i]);
-        const remain=left?force(left.troops)+(left.reserve.some(Boolean)?side.reduce((v,u)=>v+R.count(u),0):0):
-          side.reduce((v,u)=>v+R.count(u),0);
-        const label=left?W.commanders[left.id].name+(left.reserve.some(Boolean)?' & guard':''):world?battlefieldName(i):f.name;
-        return `<div class="side${i}"><b>${label}</b><span>${remain} survived &nbsp;·&nbsp; ${total-remain} lost</span></div>`;
-      }).join('')}</div>`}
+      ${map?'':root.BannerCasualties.render(s)}
       ${online&&packet.agreed?.some((ready,i)=>ready&&i!==packet.you)?'<p class="emphasis">Rematch votes · '+packet.agreed.filter(Boolean).length+' / '+packet.config.humans.length+'</p>':''}
       <div class="actions">${btn('log',map?'Adventure log':'Battle log')}${final?btn(online?'leave':'setup',online?'Leave':'New game')+btn('rematch',voted?'Waiting…':'Rematch','primary',voted):btn('return-map','Return to map','primary')}</div>`);
   }
@@ -671,17 +710,20 @@
         <strong>${status}</strong>${action||''}</${tag}>`;
     }).join('')}</div>`;
   }
+  function scouted(side){
+    return W.towns(world,side).find(t=>M.visible(t.pos))?.pos??W.party(world,side).find(u=>M.visible(u.pos))?.pos;
+  }
   function standings(){
     if(!onMap())return;
     const map=W.board(world);
     const rows=world.players.map((p,side)=>{
-      const count=W.party(world,side).length;
+      const count=W.party(world,side).length,own=side===M.viewer();
       return {side,status:p.defeated?'Fallen':world.side===side?'Turn':controller(side),
-        sub:p.defeated?'Eliminated':count+' commander'+(count===1?'':'s')+' · '+W.towns(world,side).length+' towns',
-        disabled:p.defeated};
+        sub:p.defeated?'Eliminated':!own?(scouted(side)!=null?'In sight':'Out of sight'):count+' commander'+(count===1?'':'s')+' · '+W.towns(world,side).length+' towns',
+        disabled:p.defeated||scouted(side)==null};
     });
     show('standings',`Day ${world.day} of ${W.limit(world)}`,map.name,`
-      <p class="intro">Select a banner to find its town or remaining commander. The last banner standing wins.</p>
+      <p class="intro">Select a banner to find a town or commander in sight. The last banner standing wins.</p>
       ${rosterGrid(rows,true)}
       <div class="actions">${btn('close','Return to map','primary')}</div>`,{wide:true});
   }
@@ -818,8 +860,10 @@
     room?.disconnect();
     packet=null;connected=false;musterKey='';resetTown();closePanel(false);
     if(localBeforeRoom) {s=localBeforeRoom.state;world=localBeforeRoom.world;}
+    const backToTitle=localBeforeRoom?.title||!launch.hidden;
     localBeforeRoom=null;auto=false;busy=false;spell=null;
-    F.reset();draw();waitForTurn();
+    if(backToTitle)titleScreen();
+    else {F.reset();draw();waitForTurn();}
     if(message) toast(message);
   }
   async function onPacket(next) {
@@ -830,7 +874,8 @@
     }
     if(next.phase==='closed') return returnLocal('The private match has ended.');
     const old=packet,before=s,priorWorld=world;
-    if(!old) localBeforeRoom={state:s,world};
+    if(!old) localBeforeRoom={state:s,world,title:!launch.hidden};
+    if(!launch.hidden)enterGame();
     packet=next;connected=true;auto=false;
     if(!next.state && !next.world) {
       if(next.phase!=='recruiting'||!next.ready[next.you]) busy=false;
@@ -888,8 +933,10 @@
   function act(action,el) {
     if (busy && action!=='sound') return;
     switch(action) {
+      case 'close-turn':closePanel();break;
+      case 'title':titleScreen();break;
       case 'close':dismiss();break;
-      case 'menu':menu();break;
+      case 'menu':if(launch.hidden)menu();else closePanel(false);break;
       case 'help':help();break;
       case 'map-help':help(false,true);break;
       case 'battle-help':help(false,false);break;
@@ -902,7 +949,7 @@
       case 'quick':draft.world=false;draft.town=false;setup(false);break;
       case 'adventure':draft.world=true;setup(false);break;
       case 'resume-other':
-        if(load(!world)){prepare();rememberMode();draw();waitForTurn();if(finished())results();}
+        if(load(!world)){enterGame();prepare();rememberMode();draw();waitForTurn();if(finished())results();}
         else toast('Could not load that save.');
         break;
       case 'log':log();break;
@@ -969,6 +1016,11 @@
     }
     const data=button.dataset;
     if(data.do!=='sound') audio.play(['menu','book','setup'].includes(data.do)?'open':'click');
+    if(data.reportSide!==undefined){
+      const report=button.closest('.casualties'),group=report.querySelectorAll('.cas-side')[Number(data.reportSide)];
+      report.scrollTop+=group.getBoundingClientRect().top-button.parentElement.getBoundingClientRect().bottom;
+      return;
+    }
     if(data.do) return act(data.do,button);
     if(data.inspect!==undefined) return inspect(Number(data.inspect));
     if(data.hero!==undefined && !busy) return hero(Number(data.hero));
@@ -984,7 +1036,7 @@
       for(const el of panel.querySelectorAll('[data-speed]')) el.setAttribute('aria-pressed',el===button);
     }
     if(data.focusSeat!==undefined&&onMap()){
-      closePanel();M.center(W.home(world,Number(data.focusSeat))??W.active(world,Number(data.focusSeat))?.pos,true);
+      closePanel();M.center(scouted(Number(data.focusSeat)),true);
     }
     if(data.seat!==undefined){
       const side=Number(data.seat),list=rosterSeats(W.mapFor(draft.realm)),top=panel.scrollTop;
@@ -1015,7 +1067,7 @@
   document.addEventListener('keydown',e=>{
     if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.repeat||!town.hidden) return;
     audio.unlock();
-    if(panel.open||busy) return;
+    if(!launch.hidden||panel.open||busy) return;
     const key=e.key.toLowerCase();
     if(onMap()&&world.players.length>2){
       if(key==='home'){e.preventDefault();root.BannerAtlas.focus();return;}
@@ -1041,7 +1093,9 @@
   F.setup({command:perform,inspect,toast,busy:()=>busy,cancelSpell});
   const journey=root.BannerJourney.create({show,btn,panel,world:()=>world,allowed:canPlay,commit:worldCommand,close:closePanel,controller});
   M.setup({busy:()=>busy,command:worldCommand,visit:visitTown,pickTown,toast,...journey});
-  usePrefs();load(!directBattle);draw();
+  usePrefs();
+  if(!directBattle&&!room.available()&&!room.landingCode())return titleScreen();
+  load(!directBattle);draw();
   if(room.landingCode()&&!room.available())openInvitation(room.landingCode());
   else connect();
   if(finished()&&!panel.open) results();

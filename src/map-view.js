@@ -6,7 +6,19 @@
   const camera=root.BannerAtlas;
   const center=camera.center;
   const esc=v=>A.escape?A.escape(v):String(v);
-  let board;
+  let board,sight;
+  const visible=t=>!sight||sight.visible(t);
+  const seenHero=t=>visible(t)?W.heroAt(w,t):null;
+  const seenSite=t=>visible(t)?W.siteAt(w,t):sight.sites.find(s=>s.pos===t&&!s.spent);
+  function paintFog(){
+    if(!sight)return;
+    const canvas=$('fog');
+    // Duplicate the edge tiles so the blur never reveals a rim of hidden terrain.
+    const {cols,rows}=board;
+    canvas.width=(cols+2)*6;canvas.height=(rows+2)*6;
+    canvas.style.cssText=`left:${-100/cols}%;top:${-100/rows}%;width:${100+200/cols}%;height:${100+200/rows}%`;
+    sight.paint(canvas.getContext('2d'),cols*6,rows*6,1);
+  }
   const col=t=>t%board.cols,row=t=>Math.floor(t/board.cols);
   const x=t=>(col(t)+.5)*100/board.cols, y=t=>(row(t)+.5)*100/board.rows;
   const position=t=>`left:${x(t)}%;top:${y(t)}%;`;
@@ -97,7 +109,8 @@
     return `Claim ${name}${court} · Unopposed`;
   }
   function describe(t) {
-    const site=W.siteAt(w,t),other=W.heroAt(w,t);
+    if(!visible(t))return sight.explored(t)?'Scout again · Last known ground':'Explore the unknown';
+    const site=seenSite(t),other=seenHero(t);
     if(other){
       if(other===h) return isTown(site)&&site.owner===h.side?'Visit '+townName(site):'View commander';
       if(other.side===h.side) return (W.nextTo(h,other,w)?'Trade with ':'Select ')+W.leader(other).name;
@@ -117,7 +130,7 @@
     if(!can||handlers.busy()||!W.free(w)) return;
     if(t===marked&&!touch) return;
     reset();marked=t;
-    const site=W.siteAt(w,t),hero=W.heroAt(w,t),ownTown=isTown(site)&&site.owner===actor();
+    const site=seenSite(t),hero=seenHero(t),ownTown=isTown(site)&&site.owner===actor();
     if(!h){
       hint(ownTown?'Open '+townName(site):hero?'View '+W.leader(hero).name:
         w.players[w.side].retreated?.length?'Rehire a commander in town to ride out':'Hire a commander in town to ride out');
@@ -126,7 +139,7 @@
     if(hero&&hero.side===h.side){hint(describe(t));return;}
     if(ownTown&&!hero){hint('Open '+townName(site)+(h.pos!==t?' · Use Ride home to travel there':''));return;}
     const path=paths.get(t);
-    if(!path){hint(board.passable.has(t)?'The route is blocked':'Impassable terrain');return;}
+    if(!path){hint(!visible(t)?'No route found':board.passable.has(t)?'The route is blocked':'Impassable terrain');return;}
     if(!h.moves){hint('No movement left · Choose another commander or end your turn');return;}
     const cost=path.length;
     const line=[h.pos,...path];
@@ -143,8 +156,8 @@
   }
   function choose(t,touch=false,riding=false) {
     if(handlers.busy()||!W.free(w))return;
-    const hero=W.heroAt(w,t);
-    const site=W.siteAt(w,t);
+    const hero=seenHero(t);
+    const site=seenSite(t);
     if(!can) {
       if(hero) handlers.details(hero.id);
       return;
@@ -162,13 +175,13 @@
       if(ownTown) return handlers.visit(t);
       return handlers.details(h.id);
     }
-    if(!paths.has(t)) return handlers.toast(board.passable.has(t)?'A commander or shrine blocks the route.':'Choose open ground or a bridge.');
+    if(!paths.has(t)) return handlers.toast(!visible(t)?'No route found':board.passable.has(t)?'A commander or shrine blocks the route.':'Choose open ground or a bridge.');
     if(!h.moves) return handlers.toast('This commander is out of movement.');
     if(touch&&selected!==t) {point(t,true);return;}
     const order=W.orderTo(w,t,paths);
     if(!order) return;
     reset();
-    if(order.to===t && (hero||site?.kind==='shrine'||guarded(site))) return handlers.encounter(order,hero);
+    if(visible(t)&&order.to===t && (hero||site?.kind==='shrine'||guarded(site))) return handlers.encounter(order,hero);
     handlers.command(order);
   }
   function tileAt(e) {
@@ -184,7 +197,7 @@
     plane.addEventListener('pointerleave',e=>{if(e.pointerType!=='touch') reset();});
     plane.addEventListener('contextmenu',e=>{
       e.preventDefault();
-      const other=W.heroAt(w,tileAt(e));
+      const other=seenHero(tileAt(e));
       if(other)handlers.details(other.id);
     });
     plane.addEventListener('click',e=>choose(tileAt(e),e.pointerType==='touch',e.shiftKey));
@@ -237,8 +250,8 @@
     // Guardians stand on the side facing the middle of the map so they
     // never cover the keep or wander off the painted edge.
     const left=col(t)>board.cols/2;
-    const occupied=w.heroes.some(u=>Math.abs(col(u.pos)-col(t))<=2&&row(u.pos)>=row(t)&&row(u.pos)<=row(t)+2);
-    const tip=esc(townTip(site,viewer));
+    const occupied=w.heroes.some(u=>visible(u.pos)&&Math.abs(col(u.pos)-col(t))<=2&&row(u.pos)>=row(t)&&row(u.pos)<=row(t)+2);
+    const tip=esc((visible(t)?'':'Last seen · ')+townTip(site,viewer));
     const seat=neutral?A.icon('hex'):(yours?A.icon('crown'):'')+(owner+1);
     return `<button class="map-object town ${neutral?'neutral':'side'+owner}${yours?' yours':''}${pack?' guarded':''}${occupied?' occupied':''}"
       style="${position(t)}" data-location="${t}" data-house="${house}" aria-label="${tip}" title="${tip}">
@@ -267,7 +280,7 @@
   function rider(u) {
     const chosen=u===h;
     const info=W.leader(u);
-    const crowded=w.heroes.some(v=>v!==u && Math.abs(row(v.pos)-row(u.pos))<=1 && Math.abs(col(v.pos)-col(u.pos))<=1);
+    const crowded=w.heroes.some(v=>visible(v.pos)&&v!==u && Math.abs(row(v.pos)-row(u.pos))<=1 && Math.abs(col(v.pos)-col(u.pos))<=1);
     return `<button class="rider side${u.side} ${chosen?'chosen':''} ${crowded?'clustered':''}" style="${position(u.pos)}z-index:${20+row(u.pos)}"
       data-location="${u.pos}" data-rider="${u.id}" aria-label="${info.name}, ${u.moves} steps remaining">
       <span class="ground-ring"></span>
@@ -281,6 +294,7 @@
   // on the map. With nobody at all the banner itself stands in instead.
   function displayedLeader(side){
     if(side==null||!w.players[side])return null;
+    if(sight&&side!==viewer)return W.party(w,side).find(u=>visible(u.pos))||null;
     const captain=W.active(w,side),waiting=w.players[side].retreated?.[0];
     if(captain)return captain;
     if(!waiting)return null;
@@ -288,7 +302,7 @@
   }
   function bannerCrest(side,controller){
     const crest=W.banner(side),fallen=w.players[side]?.defeated;
-    const note=fallen?'Fallen':townsOf(side).length?'No commander in the field':'No towns held';
+    const note=fallen?'Fallen':sight&&side!==viewer?'Out of sight':townsOf(side).length?'No commander in the field':'No towns held';
     return `<span class="hero-medallion"><img src="${crest.portrait}" alt="" draggable="false"><i></i></span>
       <span class="hero-data"><span class="hero-name">${esc(crest.name)} <em>${controller}</em></span>
         <span class="vacant-note">${note}</span></span>`;
@@ -338,15 +352,17 @@
     w=state;board=W.board(w);can=allowed;
     const mine=w.config.mode==='hotseat'&&W.isHuman(w,w.side)?w.side:me;
     viewer=mine;
+    sight=W.vision?.(w,mine);
+    paintFog();
     h=W.active(w,w.side)||null;
     paths=h?W.routes(w,h):new Map();
-    anchorPos=h?.pos??anchor(w.side)??anchor(mine);
+    anchorPos=sight?anchor(mine):h?.pos??anchor(w.side)??anchor(mine);
     focused=anchorPos;reset();
     const p=w.players[mine],own=W.party(w,mine),myTowns=townsOf(mine);
 
     const living=W.living(w);
     const rival=w.side!==mine?w.side:living.filter(i=>i!==mine).map(i=>{
-      const a=anchor(mine),b=anchor(i);
+      const a=anchor(mine),b=sight?displayedLeader(i)?.pos:anchor(i);
       return [i,a==null||b==null?Infinity:W.distance(w,a,b)];
     }).sort((a,b)=>a[1]-b[1])[0]?.[0];
     const ribbons=board.players===2?[0,1]:[mine,rival];
@@ -374,8 +390,9 @@
     if(pressed&&switcher.scrollWidth>switcher.clientWidth)
       switcher.scrollLeft=pressed.offsetLeft-(switcher.clientWidth-pressed.offsetWidth)/2;
 
-    $('points').innerHTML=w.sites.filter(site=>!site.spent).map(siteButton).join('');
-    $('riders').innerHTML=w.heroes.map(rider).join('');
+    $('points').innerHTML=(sight?.sites||w.sites).filter(site=>!site.spent).map(site=>
+      visible(site.pos)?siteButton(site):siteButton(site).replace('class="map-object','class="map-object remembered')).join('');
+    $('riders').innerHTML=w.heroes.filter(u=>visible(u.pos)).map(rider).join('');
     $('army-label').textContent=!displayed?W.banner(mine).name+' · Command hall':
       displayed.waiting?'Command hall':info.name+' · Army';
     $('warband').innerHTML=army(displayed,mine,allowed,myTowns);
@@ -396,9 +413,10 @@
     $('end-day').disabled=!allowed;
     $('end-day').title='End the turn for all commanders (E)';
 
-    const ownTownHere=h&&isTown(W.siteAt(w,h.pos))&&W.siteAt(w,h.pos).owner===h.side;
+    const ownTownHere=h&&isTown(seenSite(h.pos))&&seenSite(h.pos).owner===h.side;
     const actingTowns=townsOf(w.side);
     baseHint=w.winner!==null?'Match complete · View results in the menu':
+      !allowed&&sight&&w.side!==mine?W.banner(w.side).name+' is taking a turn…':
       !allowed?(h?W.leader(h).name+' is moving…':W.banner(w.side).name+' is regrouping…'):
       !h?(w.players[w.side].retreated?.length?'Rehire a commander in town or end your turn to earn gold':
         'Hire a commander in town or end your turn to earn gold'):
@@ -420,7 +438,7 @@
     handlers.pickTown(false);
   }
   function rideTo(pos){
-    const other=W.heroAt(w,pos);
+    const other=seenHero(pos);
     if(other===h)return handlers.visit(pos);
     if(other?.side===h.side)return handlers.toast(W.leader(other).name+' is at the gate. Move them first.');
     if(!h.moves)return handlers.toast('This commander is out of movement.');
@@ -477,6 +495,11 @@
     reset();
     const distant=before.players.length>2&&!W.isHuman(before,before.side);
     for(const e of events) {
+      if(sight&&before.side!==viewer&&!['dawn','fallen'].includes(e.type)){
+        if(e.type==='travel'){
+          if(!visible(e.from)||!e.path.every(visible))continue;
+        }else if(e.pos==null||!visible(e.pos))continue;
+      }
       if(distant&&!['dawn','engage','fallen',...captures].includes(e.type))continue;
       switch(e.type) {
         case 'travel':await ride(e,before,speed);break;
@@ -497,5 +520,5 @@
       }
     }
   }
-  root.BannerMap={setup,render,goTown,rideHome,play,reset,center};
+  root.BannerMap={visible,viewer:()=>viewer,setup,render,goTown,rideHome,play,reset,center};
 })(globalThis);
