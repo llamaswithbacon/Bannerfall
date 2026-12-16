@@ -49,7 +49,7 @@ test('validForces accepts six or twelve counts and rejects malformed forces',()=
     [[['1',0,0,0,0,0],six],[0,1]],
     [[six],[0,1]],
     [[six,six,six],[0,1]],
-    [[six,six],[0,3]],
+    [[six,six],[0,5]],
     [[six,six],[0]],
     [[six,six],'01'],
     [null,[0,1]],

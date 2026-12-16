@@ -7,6 +7,8 @@
 #code-warning:not(:empty){margin-top:8px;color:#ffb380}
 .invite-art{display:flex;align-items:center;justify-content:center;gap:22px;margin:20px 0;color:var(--gold)}
 .invite-art .captain-art{margin:0;width:clamp(75px,14vh,110px)}
+.panel .invite-art.four-up{gap:8px}
+.panel .invite-art.four-up .captain-art{width:clamp(54px,9.5vh,74px);border-width:2px}
 .panel{width:min(94vw,590px);padding:4px;max-height:94dvh;overflow-y:auto;overscroll-behavior:contain;border:1px solid #f6dda4;box-shadow:0 0 0 2px #2a1c12,0 0 0 3px #ab844a,0 20px 100px #03070ad9,0 3px 14px #030b19b5;background:#0a111cfb;color:var(--text);border-radius:5px;scrollbar-color:#aa8b55 #0e1722;scrollbar-width:thin;min-width:0}
 .panel.wide{width:min(94vw,770px)}
 .panel.small{width:min(94vw,436px)}
@@ -306,3 +308,77 @@ p.centered{text-align:center}
 .town-list b{font:600 16px var(--title);color:var(--pale)}
 .town-list small{font-size:14px;color:#cedeef;line-height:1.3}
 .town-list .ico{flex:none;margin-left:auto;color:var(--gold);width:15px}
+
+/* Four-faction selection in setup, private lobbies and rematches */
+.panel .duel-seat{display:flex;flex-direction:column;gap:7px;min-width:0;padding:8px 10px;border:1px solid #92733f69;border-left:3px solid var(--accent);border-radius:3px;background:#08111fb3}
+.panel .duel-seat.mine,.panel .duel-seat:hover,.panel .no-choice .duel-seat{background:linear-gradient(105deg,color-mix(in srgb,var(--accent) 26%,#0b1422),#0d1521 96%);border-color:var(--accent)}
+.panel .duel-seat .duel-pick{position:relative;display:flex;align-items:center;text-align:left;gap:11px;padding:0;border:0;background:none;border-radius:0;min-width:0;width:100%}
+.panel .duel-seat .duel-pick:hover,.panel .duel-seat .duel-pick[aria-pressed=true]{background:none;border-color:transparent}
+.panel .duel-seat .duel-pick span{min-width:0;flex:1}
+.panel .duel-seat .duel-pick b,.panel .duel-seat .duel-pick small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel .duel-seat .duel-pick img{width:clamp(42px,7vh,66px);aspect-ratio:1;object-fit:cover;flex:none;border-radius:50%;border:2px solid var(--accent,var(--brass))}
+.panel .duel-seat .ico{top:2px;right:0}
+.panel .seat-choice:not(.join-seat){flex-direction:column;align-items:stretch;gap:4px}
+.panel .seat-main{display:flex;align-items:center;gap:6px;min-width:0}
+.panel .seat-main .leader-choice span{min-width:0;flex:1}
+.panel .seat-main .leader-choice b,.panel .seat-main .leader-choice small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel .seat-grid.many-seats{gap:5px}
+.panel .seat-grid.many-seats .seat-choice:not(.join-seat){padding:4px 5px;gap:3px}
+.panel .seat-faction{display:flex;align-items:center;gap:6px;min-width:0}
+.panel .faction-pip{width:20px;height:20px;aspect-ratio:1;object-fit:cover;border-radius:50%;flex:none;border:1px solid var(--faction-accent,var(--brass))}
+.panel .faction-select{flex:1;min-width:0;height:26px;padding:1px 6px;font:500 13px/1.2 var(--body);background:#0c1727;border:1px solid #967c5280;border-radius:3px;color:var(--pale);cursor:pointer;text-overflow:ellipsis}
+.panel .faction-select:hover,.panel .faction-select:focus-visible{border-color:var(--faction-accent,var(--gold));background:#122238}
+.panel .duel-faction .faction-select{height:29px;font-size:14px}
+.panel .faction-tag{display:inline-flex;align-items:center;gap:6px;min-width:0;font:500 13px/1.15 var(--body);color:#d7e0e8;padding:2px 7px 2px 3px;background:#0a1422cc;border:1px solid #8a724b66;border-radius:99px}
+.panel .faction-tag span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel .banner-row{text-align:left}
+.panel .banner-row.has-control{flex-direction:column;align-items:stretch;gap:6px}
+.panel .banner-main{display:flex;align-items:center;gap:10px;min-width:0;width:100%}
+.panel .banner-main>img{width:clamp(34px,4.8vh,46px);aspect-ratio:1;object-fit:cover;flex:none;border:1px solid var(--accent);border-radius:50%}
+.panel .banner-main>span{min-width:0;flex:1}
+.panel .banner-main>span b,.panel .banner-main>span small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel .banner-control{display:flex;align-items:center;gap:6px;min-width:0}
+.panel .banner-control .seat-faction{flex:1}
+.panel .invite-faction-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 8px;padding:7px 10px;background:#091422c9;border:1px solid var(--line);border-radius:3px}
+.panel .invite-faction-bar label{color:var(--pale);font:600 15px var(--title);white-space:nowrap}
+.panel .invite-faction-bar .faction-select{max-width:210px;height:30px;font-size:14px}
+.panel .faction-pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:11px 0 12px}
+.panel .faction-pill{display:flex;align-items:center;gap:8px;padding:6px 8px;text-align:left;min-width:0;border:1px solid #9075496e;border-left:3px solid var(--accent);border-radius:3px;background:#091321c9}
+.panel .faction-pill:hover,.panel .faction-pill[aria-pressed=true]{border-color:var(--accent);background:linear-gradient(105deg,color-mix(in srgb,var(--accent) 28%,#0b1422),#0f1928 96%)}
+.panel .faction-pill[aria-pressed=true]{box-shadow:0 0 0 1px var(--accent)}
+.panel .faction-pill img{width:34px;height:34px;aspect-ratio:1;object-fit:cover;border-radius:50%;flex:none;border:1px solid var(--accent)}
+.panel .faction-pill span{min-width:0;flex:1}
+.panel .faction-pill b{display:block;font:600 14px/1.15 var(--title);color:var(--pale);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel .faction-pill small{display:block;font-size:13px;color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel .lobby-factions,.panel .rematch-factions{margin:12px 0 6px;padding:9px 10px;border:1px solid var(--line);border-radius:4px;background:#07101ca8;text-align:left}
+.panel .lobby-factions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.panel .rematch-heading{margin:0 0 7px;color:var(--gold);font:600 13px/1.2 var(--title);letter-spacing:.12em;text-transform:uppercase;text-align:center}
+.panel .rematch-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.panel .rematch-grid.many-seats{gap:5px}
+.panel .rematch-seat{display:flex;flex-direction:column;gap:4px;min-width:0;padding:5px 7px;border:1px solid #8c754d52;border-left:3px solid var(--accent);border-radius:3px;background:#0b1625c9}
+.panel .rematch-label{color:#cbd5de;font:600 12px/1.15 var(--body);letter-spacing:.04em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(min-width:761px) and (max-height:790px){
+  .panel .duel-seat{padding:6px 8px;gap:5px}
+  .panel .duel-seat .duel-pick img{width:44px}
+  .panel .faction-select{height:24px;font-size:12px}
+  .panel .faction-pip{width:18px;height:18px}
+}
+@media(max-height:650px){
+  .panel .duel-seat .duel-pick img{width:38px}
+  .panel .rematch-factions,.panel .lobby-factions{margin:8px 0 4px;padding:6px 8px}
+}
+@media(max-width:760px){
+  .panel .seat-choice:not(.join-seat){padding:4px 4px;gap:3px}
+  .panel .faction-pip{width:17px;height:17px}
+  .panel .faction-select{height:24px;font-size:12px;padding:1px 4px}
+  .panel .banner-main>img{width:32px}
+  .panel .lobby-factions,.panel .rematch-grid{grid-template-columns:1fr}
+  .panel .invite-faction-bar{flex-direction:column;align-items:stretch;gap:5px}
+  .panel .invite-faction-bar .faction-select{max-width:none}
+}
+@media(max-width:620px){
+  .panel .duel-seat{padding:6px 6px;gap:5px}
+  .panel .duel-seat .duel-pick{flex-direction:column;align-items:center;text-align:center;gap:5px}
+  .panel .duel-seat .duel-pick img{width:46px}
+  .panel .faction-pills{grid-template-columns:1fr}
+}

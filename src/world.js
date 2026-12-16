@@ -98,7 +98,8 @@
   const maps=[vale,...realms.catalog];
   const mapFor=id=>maps.some(m=>m.id===id)&&id!=='vale'?realms.get(id):vale;
   const board=w=>mapFor(w.config.realm);
-  const faction=side=>side%2;
+  const faction=(side,w)=>side>=8?D.playable[side-8]:w?.config?.factions?.[side]??side%2;
+  const heritageOf=(t,index,w)=>t.homeSide===null&&w.config.factions?8+index%4:t.house??t.homeSide;
   const dayLimits=[0,42,70,112];
   const legacyLimit=n=>n===2?42:n===4?70:112;
   // 0 means unlimited. Saves from before the option follow the old map default.
@@ -131,19 +132,27 @@
     return h?.side===side?h:null;
   };
 
-  // The first six ranks are the local tradition and the other six the
-  // opposite tradition. Use the owning banner's order on heroes, the
+  // The first six ranks are local and each further block holds one
+  // allied tradition. Use the owning banner's order on heroes, the
   // founding court's order inside a town. A single-tradition army still
   // fits the original six-count save format.
-  const unit=(side,rank)=>({side:faction(side),faction:faction(side)^(rank>=6?1:0),slot:rank%6});
-  const pack=(a,b)=>b.some(Boolean)?a.concat(b):a.slice();
+  const unit=(side,rank,w)=>({side:faction(side,w),faction:D.rankFaction(faction(side,w),rank),slot:rank%6});
   const native=a=>a.slice(0,6);
-  const foreign=a=>a.length===12?a.slice(6):zeros();
-  const orient=(a,from,to)=>faction(from)===faction(to)?a.slice():pack(foreign(a),native(a));
+  const foreign=(a,wide=false)=>Array.from({length:wide||a.length>12?18:6},(_,i)=>a[i+6]||0);
+  const pack=(a,b)=>a.concat(b.slice(0,b.slice(6).some(Boolean)?18:b.some(Boolean)?6:0));
+  // Each block of six is a tradition. XOR changes the reference tradition
+  // without changing any creature's identity or its role within the block.
+  function orient(a,from,to,w){
+    const mask=D.playable.indexOf(faction(from,w))^D.playable.indexOf(faction(to,w));
+    if(!mask)return a.slice();
+    const out=Array(24).fill(0);
+    a.forEach((n,i)=>{out[6*((i/6|0)^mask)+i%6]=n;});
+    return pack(native(out),foreign(out));
+  }
   const pair=(a,b,combine)=>Array.from({length:Math.max(a.length,b.length)},(_,i)=>combine(a[i]??0,b[i]??0));
   const sum=(a,b)=>pair(a,b,(n,m)=>n+m);
   const subtract=(a,b)=>pair(a,b,(n,m)=>n-m);
-  const validCounts=(a,cap=999)=>Array.isArray(a)&&(a.length===6||a.length===12)&&
+  const validCounts=(a,cap=999)=>Array.isArray(a)&&([6,12,24].includes(a.length))&&
     Array.from(a).every(n=>Number.isInteger(n)&&n>=0&&n<=cap);
   const types=a=>a.filter(Boolean).length;
   const company=a=>validCounts(a)&&types(a)>0&&types(a)<=6;
@@ -157,7 +166,7 @@
     return Math.max(Math.abs(a%cols-b%cols),Math.abs(Math.floor(a/cols)-Math.floor(b/cols)));
   };
 
-  // Each banner has its own court and officers. The two troop traditions
+  // Each banner has its own court and officers. The four troop traditions
   // share the same economy and battlefield ranks across all eight banners.
   const houses=[
     ['Dawnspire','#67c8ff','Lady Elara','Sir Garran','Nerys'],
@@ -169,7 +178,16 @@
     ['Roseguard','#ff95c1','Dame Amara','Sir Lucan','Fenra'],
     ['Iron March','#e7e7e2','Duke Corven','Lady Nera','Veyr']
   ];
-  const banner=side=>banners[side];
+  function banner(side,w){
+    if(!Number.isInteger(side)||side<0||side>11)return undefined;
+    const f=faction(side,w),base=banners[side];
+    if(side>=8)return D.factions[f];
+    if(!w?.config?.factions)return base;
+    const c=commander(officerId(side,0),w);
+    const name=D.factions[f].name;
+    return {...base,name:w.config.factions.filter(n=>n===f).length>1?name+' '+(side+1):name,
+      hero:c.name,portrait:c.portrait};
+  }
   // Preserve the first six IDs so existing saves keep their original leaders.
   const officerId=(side,kind)=>side<2?kind*2+side:side*3+kind;
   const commanders=[];
@@ -211,12 +229,25 @@
       name:'Watch captain',title:'Town militia',speed:MOVES,portrait:'assets/units/'+D.units[f][0].key+'.webp',
       troops:[6,0,0,0,0,0],description:'Leads a new army when the hall has no other officers.'});
   }
-  function leader(h){
-    const c=commanders[h.id];
-    if(c.side!==null)return c;
-    const template=commanders[officerId(faction(h.court),c.kind)];
-    return {...c,key:template.key};
+  const courts={
+    3:[['Archdruid Aveline','aveline'],['Rowan','rowan'],['Floria','floria']],
+    4:[['Baron Morcant','morcant'],['Estelle','estelle'],['Fenwick','fenwick']]
+  };
+  function commander(id,w,culture){
+    const c=commanders[id];
+    if(!c)return null;
+    const f=culture??(c.side===null?null:faction(c.side,w));
+    if(f==null)return c;
+    const template=commanders[officerId(f===1||f===4?1:0,c.kind===3?1:c.kind)];
+    const key=courts[f]?.[0][1]||template.key;
+    if(c.side===null)return {...c,key};
+    if(c.kind===3)return {...c,key,portrait:'assets/units/'+D.units[f][0].key+'.webp'};
+    if(!courts[f])return f===c.side%2?c:{...template,id,side:c.side};
+    const [name,portrait]=courts[f][c.kind];
+    return {...c,key,name,title:c.kind?c.title:f===3?'Archdruid':'Plague Baron',
+      portrait:'assets/portraits/'+portrait+'.webp'};
   }
+  const leader=h=>commander(h.id,null,h.culture);
   const party=(w,side=w.side)=>w.heroes.filter(h=>h.side===side);
   const byId=(w,id)=>w.heroes.find(h=>h.id===id);
   const active=(w,side=w.side)=>byId(w,w.players[side].selected)||party(w,side)[0];
@@ -242,6 +273,7 @@
     const config=R.create(cfg).config, map=mapFor(cfg.realm);
     delete config.armies;delete config.town;delete config.factions;
     const all=seats(map.players),valid=id=>all.includes(id);
+    if(Array.isArray(cfg.factions))config.factions=all.map(i=>D.playable.includes(cfg.factions[i])?cfg.factions[i]:i%2);
     config.world=true;config.realm=map.id;
     config.human=valid(cfg.human)?cfg.human:0;
     config.first=valid(cfg.first)?cfg.first:0;
@@ -250,10 +282,10 @@
     config.dayLimit=dayLimits.includes(cfg.dayLimit)?cfg.dayLimit:0;
     return config;
   }
-  function equipTown(t,number,old) {
+  function equipTown(t,number,old,w) {
     const independent=t.homeSide===null;
-    const house=t.house??t.homeSide;
-    const f=faction(house),plan=E.newState();
+    const house=heritageOf(t,number,w);
+    const f=faction(house,w),plan=E.newState();
     const level=t.level||0;
     const stock=D.units[f].map(d=>d.count);
     const slots=independent?2+(level===2?1:0):3;
@@ -263,7 +295,7 @@
       if(!independent)stock[i]-=Math.ceil(stock[i]/2);
     }
     const officers=independent?[24+2*number,25+2*number]:[officerId(house,1),officerId(house,2)];
-    Object.assign(t,{house,name:t.name||banner(house).name,officers,
+    Object.assign(t,{house,name:t.name||banner(house,w).name,officers,
       built:old?.built||plan.built,expanded:old?.expanded||plan.expanded,
       stock:old?.stock||stock,builtToday:old?.builtToday??false,garrison:old?.garrison||zeros()});
     if(independent&&t.guarded&&t.owner===null){
@@ -280,14 +312,14 @@
     const heroes=[],players=[];
     for(const side of seats(map.players)){
       const id=officerId(side,0);
-      const troops=D.units[faction(side)].map((d,i)=>i<3?Math.ceil(d.count/2):0);
+      const troops=D.units[faction(side,{config})].map((d,i)=>i<3?Math.ceil(d.count/2):0);
       players.push({selected:id,gold:2400,enlisted:[id],retreated:[],defeated:false});
-      heroes.push(hire(id,map.starts[side],troops));
+      heroes.push({...hire(id,map.starts[side],troops),culture:faction(side,{config})});
     }
     const w={version:2,domains:1,config,day:1,side:config.first,actions:0,heroes,players,
       sites:map.sites.map(v=>newSite(v,map.players)),encounter:null,winner:null,reason:'',history:[]};
     let number=0;
-    for(const site of w.sites)if(site.kind==='town')equipTown(site,site.homeSide===null?number++:0);
+    for(const site of w.sites)if(site.kind==='town')equipTown(site,site.homeSide===null?number++:0,null,w);
     placeGuards(w);
     V.update(w,api);
     return w;
@@ -296,16 +328,16 @@
     const t=town(w,side,pos);
     if(!t)return null;
     const h=visitor(w,side,t.pos);
-    const troops=sum(native(t.garrison),h?native(orient(h.troops,side,t.house)):zeros());
+    const troops=sum(native(t.garrison),h?native(orient(h.troops,side,t.house,w)):zeros());
     const plan={built:t.built.slice(),expanded:t.expanded.slice(),troops};
     return {plan,day:w.day,stock:t.stock.slice(),gold:w.players[side].gold,builtToday:t.builtToday};
   }
   function garrison(w,side=w.side,pos){
     const t=town(w,side,pos);
     if(!t)return null;
-    const h=visitor(w,side,t.pos),army=h&&orient(h.troops,side,t.house);
-    return {slots:E.GARRISON_SLOTS,troops:native(t.garrison),foreign:foreign(t.garrison),
-      visitor:h?{id:h.id,name:leader(h).name,portrait:leader(h).portrait,troops:native(army),foreign:foreign(army)}:null};
+    const h=visitor(w,side,t.pos),army=h&&orient(h.troops,side,t.house,w);
+    return {slots:E.GARRISON_SLOTS,troops:native(t.garrison),foreign:foreign(t.garrison,!!w.config.factions),
+      visitor:h?{id:h.id,name:leader(h).name,portrait:leader(h).portrait,troops:native(army),foreign:foreign(army,!!w.config.factions)}:null};
   }
   function rallyPoints(w,side=w.side,pos) {
     const map=board(w),gate=town(w,side,pos)?.pos;
@@ -314,12 +346,13 @@
     const priority=t=>Math.abs(dx(t))*4+Math.floor(t/map.cols)+(faction(side)?-1:1)*dx(t)*.3;
     return map.neighbors[gate].filter(t=>!heroAt(w,t)&&!siteAt(w,t)).sort((a,b)=>priority(b)-priority(a));
   }
-  function retinue(c,t,side){
-    const template=c.side===null?commanders[officerId(faction(t.house),c.kind)]:c;
-    return orient(template.troops,c.kind===3?side:t.house,side);
+  function retinue(c,t,side,w){
+    const f=faction(t.house,w);
+    const template=c.kind===3?c:commanders[officerId(f===4||f===1?1:0,c.kind)];
+    return orient(template.troops,c.kind===3?side:t.house,side,w);
   }
-  const describeArmy=(troops,side)=>troops.map((n,i)=>{
-    const u=unit(side,i);
+  const describeArmy=(troops,side,w)=>troops.map((n,i)=>{
+    const u=unit(side,i,w);
     return n?`${n} ${D.units[u.faction][u.slot].name}`:'';
   }).filter(Boolean).join(' · ');
   function offers(w,side=w.side,pos) {
@@ -328,15 +361,15 @@
     const p=w.players[side],waiting=p.retreated,points=rallyPoints(w,side,t.pos);
     const unavailable=points.length?'':'Clear the town entrance';
     const result=waiting.map(r=>{
-      const c=commanders[r.id];
+      const c=commander(r.id,w);
       return {id:c.id,name:c.name,title:'Returning · '+c.title,portrait:c.portrait,cost:c.cost,
         description:`${r.mana} mana · ${r.relics} relic${r.relics===1?'':'s'} kept`,
-        retinue:describeArmy(r.troops,side),unavailable};
+        retinue:describeArmy(r.troops,side,w),unavailable};
     });
     function entry(id,reason){
-      const c=commanders[id];
+      const c=commander(id,w);
       return {id,name:c.name,title:c.title,portrait:c.portrait,description:c.description,
-        retinue:describeArmy(retinue(c,t,side),side),cost:c.cost,unavailable:reason||unavailable};
+        retinue:describeArmy(retinue(c,t,side,w),side,w),cost:c.cost,unavailable:reason||unavailable};
     }
     for(const id of t.officers){
       if(waiting.some(r=>r.id===id))continue;
@@ -397,7 +430,7 @@
       if(v.kind==='town')v.garrison=zeros();
       v.owner=null;
     }
-    note(w,side,banner(side).name+(reason==='concede'?' has withdrawn.':' has lost its last town and commander.'));
+    note(w,side,banner(side,w).name+(reason==='concede'?' has withdrawn.':' has lost its last town and commander.'));
     const alive=living(w);
     if(alive.length===1){w.winner=alive[0];w.reason=reason;}
   }
@@ -432,7 +465,7 @@
         if(t.kind!=='town'||t.spent)continue;
         t.builtToday=false;
         if(growth&&t.owner!==null){
-          const cat=catalogs[faction(t.house)];
+          const cat=catalogs[faction(t.house,w)];
           t.stock=t.stock.map((n,i)=>Math.min(MAX_STOCK,n+E.weeklyGrowth(cat,i,t.expanded[i])));
         }
       }
@@ -466,7 +499,7 @@
       if(previous!==side){
         site.owner=side;
         events.push({type:'capture',pos,previous,side});
-        note(w,side,leader(h).name+' claimed '+site.name+(previous===null?'.':' from '+banner(previous).name+'.'));
+        note(w,side,leader(h).name+' claimed '+site.name+(previous===null?'.':' from '+banner(previous,w).name+'.'));
         checkDefeat(w,previous,'conquest',events);
       }
       h.mana=capacity(h);
@@ -494,7 +527,7 @@
     const side=w.side,p=w.players[side],t=town(w,side,cmd.pos);
     if(!t)return null;
     const h=visitor(w,side,t.pos),before=visit(w,side,t.pos);
-    let cost=E.visitCost(before,cmd.plan,catalogs[faction(t.house)]);
+    let cost=E.visitCost(before,cmd.plan,catalogs[faction(t.house,w)]);
     // The stack cap applies to the hero and the garrison separately below.
     if(cost===null) return null;
     const g=garrison(w,side,t.pos);
@@ -503,7 +536,7 @@
     const other=cmd.foreignGarrison===undefined?g.foreign:cmd.foreignGarrison;
     if(!E.validExchange(cmd.plan.troops,reserve,extra,other,{visitor:!!h}))return null;
     const stationed=pack(reserve,other);
-    const troops=orient(pack(subtract(cmd.plan.troops,reserve),subtract(extra,other)),t.house,side);
+    const troops=orient(pack(subtract(cmd.plan.troops,reserve),subtract(extra,other)),t.house,side,w);
     if(!validCounts(stationed)||h&&!company(troops))return null;
     const transferred=subtract(stationed,t.garrison).some(Boolean);
     const hires=cmd.hires??[];
@@ -531,7 +564,8 @@
     const events=[{type:'town',pos:t.pos,cost,built,hires:recruited,transferred}];
     for(const [i,id] of hires.entries()){
       const saved=p.retreated.find(r=>r.id===id);
-      const hero=hire(id,points[i],saved?.troops||retinue(commanders[id],t,side),side,saved?.court??t.house);
+      const hero=hire(id,points[i],saved?.troops||retinue(commanders[id],t,side,w),side,saved?.court??t.house);
+      hero.culture=faction(commanders[id].side??hero.court,w);
       if(saved){
         hero.mana=saved.mana;hero.relics=saved.relics;
         p.retreated=p.retreated.filter(r=>r!==saved);
@@ -605,13 +639,13 @@
     if(!enc||enc.resolved) return null;
     const {attack,sides}=enc,foe=1-attack,neutral=enc.kind==='shrine',wild=enc.kind==='monster';
     const heroes=enc.ids.map(id=>byId(w,id));
-    const factions=sides.map(side=>side==null?1-faction(enc.side):faction(side));
+    const factions=sides.map(side=>side==null?D.rankFaction(faction(enc.side,w),6):faction(side,w));
     const armies=heroes.map(h=>h?.troops.slice()||zeros());
     if(enc.fortified){
       const t=siteAt(w,enc.pos);
-      armies[foe]=sum(armies[foe],orient(t.garrison,t.house,sides[foe]));
+      armies[foe]=sum(armies[foe],orient(t.garrison,t.house,sides[foe],w));
     }
-    if(neutral) armies[foe]=factions[foe]===0?[6,4,2,0,0,0]:[8,5,3,0,0,0];
+    if(neutral) armies[foe]=factions[foe]>=3?D.units[factions[foe]].map((u,i)=>i<3?Math.round(u.count/3):0):factions[foe]===0?[6,4,2,0,0,0]:[8,5,3,0,0,0];
     if(wild){armies[foe]=siteAt(w,enc.pos).guard.slice();factions[foe]=2;}
     const field={frost:'frost',ember:'ember',verdant:'sungate'}[board(w).biome];
     if(!R.validForces(armies,factions))throw new Error('Invalid battlefield deployment');
@@ -657,10 +691,10 @@
     w.encounter.ids[flank]=null;
     if(w.encounter.fortified&&flank!==w.encounter.attack){
       const t=siteAt(w,w.encounter.pos);
-      t.garrison=orient(reserve,side,t.house);
+      t.garrison=orient(reserve,side,t.house,w);
       if(reserve.some(Boolean))w.encounter.kind='garrison';
     }
-    note(w,side,commanders[id].name+' retreated with '+describeArmy(troops,side)+'.');
+    note(w,side,leader(h).name+' retreated with '+describeArmy(troops,side,w)+'.');
     w.actions++;
     V.update(w,api);
     return R.withdraw(s,plan);
@@ -694,7 +728,7 @@
           const i=reserve.findIndex(Boolean);
           if(i>=0)reserve[i]--;
         }
-        site.garrison=orient(pack(native(reserve),foreign(reserve)),side,site.house);
+        site.garrison=orient(pack(native(reserve),foreign(reserve)),side,site.house,w);
         counts=subtract(counts,reserve);
       }
       if(!h)continue;
@@ -787,7 +821,7 @@
     for(const t of w.sites){
       if(t.kind!=='town')continue;
       const p=w.players[t.homeSide];
-      equipTown(t,t.homeSide===null?number++:0,p);
+      equipTown(t,t.homeSide===null?number++:0,p,w);
       if(t.spent){t.spent=false;t.owner=null;t.garrison=zeros();}
       const present=heroAt(w,t.pos);
       if(present&&t.owner!==present.side){t.owner=present.side;delete t.guard;t.garrison=zeros();}
@@ -808,6 +842,8 @@
       if(!w || w.version!==2 || w.domains!==1 || !w.config?.world || !['solo','hotseat'].includes(w.config.mode) ||
          !Object.hasOwn(D.maps,w.config.map)||!maps.some(m=>m.id===w.config.realm))return false;
       const map=board(w),all=seats(map.players),valid=i=>all.includes(i);
+      const fs=w.config.factions;
+      if(fs!==undefined&&(!Array.isArray(fs)||fs.length!==map.players||!all.every(i=>D.playable.includes(fs[i]))))return false;
       if(!Array.isArray(w.players)||w.players.length!==map.players||!Array.isArray(w.heroes)||
          !Array.isArray(w.sites)||w.sites.length!==map.sites.length||!Array.isArray(w.history)||
          !valid(w.side)||!valid(w.config.first)||!valid(w.config.human)||!Array.isArray(w.config.humans)||
@@ -816,7 +852,7 @@
       const ids=new Set(),positions=new Set();
       function validOfficer(h,side){
         if(!valid(side)||!Number.isInteger(h?.id)||!commanders[h.id]||ids.has(h.id)||
-          !w.players[side].enlisted.includes(h.id)||!Number.isInteger(h.court)||!banners[h.court]||
+          !w.players[side].enlisted.includes(h.id)||!Number.isInteger(h.court)||!banner(h.court,w)||h.culture!==undefined&&h.culture!==faction(commanders[h.id].side??h.court,w)||
           !company(h.troops)||!Number.isInteger(h.mana)||!Number.isInteger(h.relics)||
           h.relics<0||h.mana<0||h.mana>capacity(h))return false;
         ids.add(h.id);return true;
@@ -848,15 +884,15 @@
         if(v.guard!==undefined&&(v.spent||v.owner!==null||!['mine','chest','town'].includes(v.kind)||
            !R.validArmies([v.guard,v.guard])))return false;
         if(v.kind!=='town')return true;
-        const heritage=base.house??base.homeSide;
+        const heritage=heritageOf(base,freeTown,w);
         const officer=base.homeSide===null?24+freeTown++*2:officerId(heritage,1);
-        if(v.spent||v.name!==(base.name||banner(heritage).name)||v.house!==heritage||
+        if(v.spent||v.name!==(base.name||banner(heritage,w).name)||v.house!==heritage||
           v.officers?.length!==2||v.officers[0]!==officer||v.officers[1]!==(
             base.homeSide===null?officer+1:officerId(heritage,2))||
           !validCounts(v.garrison)||types(v.garrison)>E.GARRISON_SLOTS)return false;
         const plan={built:v.built,expanded:v.expanded,troops:native(v.garrison)};
         const entry={plan,day:w.day,gold:0,builtToday:v.builtToday,stock:v.stock};
-        return E.visitCost(entry,plan,catalogs[faction(heritage)])===0;
+        return E.visitCost(entry,plan,catalogs[faction(heritage,w)])===0;
       });
     }catch{return false;}
   }
@@ -864,7 +900,7 @@
     board,maps,mapFor,configure,limit,dayLimits,living,isHuman,battleSeat,concede,upgrade,home,town,towns,rallyPoints,distance,banner,banners,faction,garrison,visitor,unit,ranks,
     guardType,guardName,retreatPlan,battleOrder,
     neighbors,catalogs,create,siteAt,heroAt,income,week,free,visit,routes,orderTo,act,battle,settle,
-    leaveBattle,choose,resolveGuardians,commanders,active,byId,party,leader,capacity,offers,nextTo,turnLimit,validSave};
+    leaveBattle,choose,resolveGuardians,commander,commanders,active,byId,party,leader,capacity,offers,nextTo,turnLimit,validSave};
   root.BannerWorld=api;
   if(typeof module!=='undefined' && module.exports) module.exports=api;
 })(globalThis);

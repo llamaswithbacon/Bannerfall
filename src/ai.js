@@ -14,6 +14,32 @@
   }
   const power = u => count(u) * def(u).damage;
   const threat = u => power(u) * (def(u).range ? 1.22 : def(u).elusive ? 1.15 : 1);
+  const missing = u => u.max - u.hp;
+  const healable = u => u.hp > 0 && !(u.decay > 0) && u.hp < u.max;
+  // Value of a faction trait triggered by an attack. Healing counts what
+  // would actually be restored; lingering effects count expected damage.
+  function traitValue(s, u, t, to, p) {
+    const T = R.TRAITS, k = R.ability(u), survives = p.kills < count(t);
+    const friends = R.live(s).filter(v => v.side === u.side && v.id !== u.id);
+    let heal = 0, harm = 0;
+    if (k === 'lancer' || k === 'gnat') heal = healable(u) ? Math.min(missing(u), p.amount * (k === 'gnat' ? T.gnatDrain : T.lancerDrain)) : 0;
+    if (k === 'pollen') for (const v of friends) if (healable(v) && distance(v.pos,to) === 1) heal += Math.min(missing(v), p.amount * T.pollen);
+    if (k === 'druid') {
+      const ally = friends.filter(healable).sort((a,b) => distance(to,a.pos) - distance(to,b.pos))[0];
+      if (ally) heal = Math.min(missing(ally), p.amount * T.druidHeal);
+    }
+    if (survives) {
+      if (k === 'thorn' || k === 'mire') harm += Math.min(def(t).speed, k === 'mire' ? T.mireSlow : T.thornSlow) * (def(t).range ? 1 : 4);
+      if (k === 'blowpipe') harm += (count(t) - p.kills) * def(t).damage * T.weaken * 0.8;
+      if (k === 'knell' && !(t.decay > 0)) harm += Math.max(1, t.max * T.decay) * T.decayRounds + (t.hp < t.max ? 6 : 0);
+    }
+    if (k === 'plague') {
+      const tick = Math.max(1, count(u) * def(u).damage * T.disease) * T.diseaseRounds;
+      harm += R.live(s).filter(v => v.side === t.side && !(v.diseaseRounds > 0) &&
+        (v.id === t.id ? survives : distance(v.pos,t.pos) === 1)).length * tick;
+    }
+    return heal * 0.5 + harm * 0.6;
+  }
   function bestSpell(s,u,level,random) {
     if (s.cast[u.side] || s.mana[u.side] < 3 || (level === 0 && random() < 0.72)) return null;
     let best = level === 2 ? 50 : 46, cmd = null;
@@ -85,7 +111,11 @@
         let score = 22 + p.amount * 0.66 + enemyLoss * 0.93;
         if (kill) score += 34 + (s.queue.includes(t.id) ? 13 : 0);
         if (def(t).range) score += spec.ranged ? 5 : 19;
+        score += traitValue(s,u,t,to,p);
         if (level > 0) score -= p.reply * 0.30 + p.losses * d.damage * 0.35;
+        // Striking Blight Wardens in melee poisons the survivors.
+        if (level > 0 && !spec.ranged && R.ability(t) === 'blight' && p.kills < count(t) && p.losses < count(u))
+          score -= Math.max(1, (count(t) - p.kills) * def(t).damage * R.TRAITS.poison) * R.TRAITS.poisonRounds * 0.4;
         if (level === 2) {
           score -= Math.min(u.hp, risk[to]) * 0.12;
           if (R.protectedByGuard(s,u,to)) score += 6;
@@ -135,6 +165,7 @@
           const support = friends.filter(v => distance(v.pos,to) <= 2);
           score += Math.min(7, support.length * 2);
           if (d.aura) score += friends.filter(v => distance(v.pos,to) === 1).length * 5;
+          if (R.ability(u) === 'regen') score += friends.filter(v => distance(v.pos,to) === 1 && v.hp < v.max).length * 3;
           if (risk) score -= Math.min(u.hp,risk[to]) * (level === 2 ? 0.22 : 0.10);
         }
         add({type:'move',to},score);

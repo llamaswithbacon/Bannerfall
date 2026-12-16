@@ -27,9 +27,22 @@
     for(let i=0;i<48;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
     return diff===0;
   }
-  function legalArmy(side, army) {
+  function playable(){
+    return Array.isArray(D.playable)?D.playable.filter(f=>Array.isArray(D.units[f])&&D.units[f].length===6):[0,1];
+  }
+  function validFaction(f){
+    return Number.isInteger(f)&&playable().includes(f);
+  }
+  function sanitizeFactions(list,n){
+    return Array.from({length:n},(_,i)=>{
+      const f=Array.isArray(list)?list[i]:undefined;
+      return validFaction(f)?f:i%2;
+    });
+  }
+  function legalArmy(faction, army) {
+    if(!validFaction(faction)) return false;
     if(!Array.isArray(army) || army.length!==6 || !army.every(n=>Number.isInteger(n)&&n>=0&&n<=999)) return false;
-    const cat=economy.makeCatalog(D.units[side]);
+    const cat=economy.makeCatalog(D.units[faction]);
     // The cheapest building plan capable of producing these exact stacks
     // must obey the same plot, capacity and gold limits as the town UI.
     const plan={
@@ -57,15 +70,20 @@
     // Checkpoints from before the day option keep the limit they were playing under.
     if(match?.config.world&&match.config.dayLimit===undefined)
       match.config.dayLimit=match.world?.config.dayLimit??W.limit({players:{length:W.mapFor(match.config.realm).players}});
+    if(match&&Array.isArray(match.config.factions)){
+      match.config.factions=sanitizeFactions(match.config.factions,match.guests.length);
+    }
     function startMatch(config) {
       const world=config.world===true;
       const defaults=W.configure({...config,realm:world?config.realm:'vale',mode:'online'});
       const {map,human:first,realm,difficulty,dayLimit}=defaults;
       const n=W.mapFor(realm).players;
       const humans=n===2?[0,1]:defaults.humans;
+      const factions=Array.isArray(defaults.factions)?sanitizeFactions(defaults.factions,n):
+        Array.isArray(config.factions)?sanitizeFactions(config.factions,n):undefined;
       match={
         id:secret(),game:1,ownerSide:first,guests:Array(n).fill(null),invite:secret(),
-        config:{map,realm,world,town:!world&&config.town===true,first,human:first,humans,difficulty,...world?{dayLimit}:{},mode:'online'},
+        config:{map,realm,world,town:!world&&config.town===true,first,human:first,humans,...factions?{factions}:{},difficulty,...world?{dayLimit}:{},mode:'online'},
         rev:1,phase:'waiting',state:null,world:null,events:[],sealed:[null,null],
         lastSeen:Array(n).fill(0),agreed:Array(n).fill(false)
       };
@@ -154,6 +172,10 @@
     function rematch(m){
       if(!m.config.humans.every(i=>m.agreed[i]))return;
       m.game++;m.config.first=(m.config.first+1)%m.guests.length;m.agreed.fill(false);
+      if(m.config.town&&!m.sealed.every(Boolean)){
+        m.state=null;m.world=null;m.phase='recruiting';
+        return;
+      }
       // A rematch uses the same armies with the next initiative.
       startBattle();
     }
@@ -180,14 +202,22 @@
       if(op==='invitation') {
         if(guest || host) return snapshot(side);
         if(!matches(req.invite,m.invite)||!openSeats().length)reject('This invitation has expired or was already used. Reopen it in the browser that joined.',403);
-        return {phase:'invite',id:m.id,config:m.config,you:openSeats()[0],game:m.game,seats:roster(),host:m.ownerSide};
+        return {phase:'invite',id:m.id,config:m.config,you:openSeats()[0],game:m.game,seats:roster(),host:m.ownerSide,waiting:m.phase==='waiting'};
       }
       if(op==='join') {
         if(guest&&id===m.id)return snapshot(side);
         const available=openSeats();
         if(id!==m.id||!matches(req.invite,m.invite)||!goodKey(key)||host||matches(key,m.invite)||!available.length)
           reject('That invitation is no longer valid. Ask for a new one.',403);
-        const seat=available.includes(req.seat)?req.seat:available[0];
+        const reqSeat=req.seat&&typeof req.seat==='object'?req.seat.seat:req.seat;
+        const reqFaction=req.faction!==undefined?req.faction:(req.seat&&typeof req.seat==='object'?req.seat.faction:undefined);
+        const seat=available.includes(reqSeat)?reqSeat:available[0];
+        if(reqFaction!==undefined){
+          if(!validFaction(reqFaction))reject('Choose a valid faction.');
+          if(m.phase!=='waiting')reject('Factions cannot be changed after the match starts.',409);
+          m.config.factions??=sanitizeFactions(null,m.guests.length);
+          m.config.factions[seat]=reqFaction;
+        }
         m.guests[seat]=key;
         if(!openSeats().length)ready();
         bump();return snapshot(seat);
@@ -204,6 +234,25 @@
         if(op==='computer')handToComputer(m,target);
         else {m.guests[target]=null;m.lastSeen[target]=0;m.invite=secret();}
         bump();return snapshot(side);
+      }
+      if(op==='faction'){
+        if(!['waiting','finished'].includes(m.phase)) reject('Factions can only be changed before a match starts.',409);
+        const target=req.seat===undefined?side:req.seat;
+        if(!Number.isInteger(target)||target<0||target>=m.guests.length) reject('Choose a valid seat.');
+        const allowed=target===side||(host&&(m.phase==='waiting'?!m.guests[target]:!m.config.humans.includes(target)));
+        if(!allowed) reject('You can only choose your own faction.',403);
+        if(!validFaction(req.faction)) reject('Choose a valid faction.');
+        const current=m.config.factions?.[target]??(target%2);
+        if(!Array.isArray(m.config.factions)||current!==req.faction){
+          m.config.factions??=sanitizeFactions(null,m.guests.length);
+          m.config.factions[target]=req.faction;
+          if(m.phase==='finished'){
+            m.agreed.fill(false);
+            if(m.config.town)m.sealed=[null,null];
+          }
+          bump();
+        }
+        return snapshot(side);
       }
       if(op==='start'){
         if(!host||m.guests.length===2||m.phase!=='waiting'||rev!==m.rev)reject('Only the host can start this lobby.',409);
@@ -230,7 +279,8 @@
       }
       if(op==='recruit') {
         if(m.phase!=='recruiting'||m.sealed[side]) reject('This army was already submitted.',409);
-        if(!legalArmy(side,req.army)) reject('These troops exceed your building or gold limits.');
+        const faction=m.config.factions?.[side]??(side%2);
+        if(!legalArmy(faction,req.army)) reject('These troops exceed your building or gold limits.');
         m.sealed[side]=req.army.slice();
         if(m.sealed.every(Boolean)) startBattle();
         bump();

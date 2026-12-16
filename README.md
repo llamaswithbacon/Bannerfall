@@ -12,6 +12,14 @@ Towns reveal a radius of four tiles and commanders reveal five. Unexplored land 
 
 After combat, the report lists each side’s starting forces, losses and survivors by troop type. Retreats list deserters separately.
 
+## Choose your faction
+
+Use the selector under each portrait to choose a faction for that player or computer. Players may pick the same faction. In a private room, choose before the last guest joins.
+
+**Heartbough** grows large armies. Keep wounded troops beside Barkwardens for regeneration. Send Sunmoths into a fight beside allies, or use Grove Druids to heal from a distance. Elderwing Owls can regrow once per battle.
+
+**The Plague Baron** fights by attrition. Send Plague Doctors against clustered enemies. Deathknells block healing for two rounds, even from Restoration. Mire Knights slow pursuers while Bloodgnats heal with each strike.
+
 ## Choose a realm
 
 | Map | Banners | Terrain |
@@ -59,7 +67,7 @@ The first visit opens a solo match on the Shattered Vale. You start with 2,400 g
 
 - **Run your towns.** **Town** opens a town screen from anywhere and **Ride home** sends the selected commander there. If you hold several towns, both buttons first ask which one. Build or expand one troop building per town each day. Buildings cost 200 to 800 gold and expansions 200 to 450. Troop prices follow their strength, from about 23 gold for a Bone Guard to 575 for a Bone Dragon. Stocks grow every seven days.
 - **Hire commanders.** Each town's **Command hall** offers its two local officers. A Pathfinder costs 1,100 gold and rides seven steps a day. A Spellweaver costs 1,300 gold and starts with 20 mana. If you have no commander in the field and no officer is available, a Watch captain leads six guards for 1,000 gold.
-- **Mix your armies.** A commander leads up to six troop types, and a captured town still trains its founders' troops. Dawnspire and Hollow Court regiments can march side by side. Each town also keeps a garrison of up to four stacks. Ride in to move troops between the commander and the garrison.
+- **Mix your armies.** A commander leads up to six troop types, and a captured town still trains its founders' troops. Troops from all four factions can march side by side. Each town also keeps a garrison of up to four stacks. Ride in to move troops between the commander and the garrison.
 - **Share an army.** Place two allied riders next to each other, open the selected commander's portrait, choose **Trade**, and use the sliders. Each commander must keep at least one troop.
 - **Explore.** A chest gives 550 gold. A mine adds 250 gold per day until someone else claims it. A windmill restores three steps once per week. Defeat the shrine wardens to earn 800 gold and a relic that raises the winner's maximum mana by four. Wild creatures guard some chests, mines and free cities. They stay at their post and keep their losses until someone beats them.
 - **Seize towns.** Ride into an undefended rival or free town to claim it at once. A defended town falls as soon as you win the battle. Captured towns keep their buildings, stock and officers. Free cities on the larger maps work just like a home town, with their own economy and two local officers for hire.

@@ -44,7 +44,7 @@
         ctx.fillStyle='#ffe28a40';ctx.fill();ctx.strokeStyle='#ffe28a';ctx.lineWidth=1.6;ctx.stroke();
       }
       ctx.beginPath();keep(x,y);
-      ctx.fillStyle=neutral?'#bdb6a6':W.banner(site.owner).color;
+      ctx.fillStyle=neutral?'#bdb6a6':W.banner(site.owner,w).color;
       ctx.strokeStyle='#08101a';ctx.lineWidth=2.8;ctx.stroke();ctx.fill();
       if(site.guard?.some(n=>n>0)||neutral&&site.garrison?.some(n=>n>0)){
         ctx.beginPath();ctx.moveTo(x+9,y-13);ctx.lineTo(x+13,y-9);ctx.lineTo(x+9,y-5);ctx.lineTo(x+5,y-9);ctx.closePath();
@@ -55,7 +55,7 @@
       if(sight&&!sight.visible(h.pos))continue;
       const [x,y]=at(h.pos),spotlight=h.id===focusId;
       ctx.beginPath();ctx.arc(x,y,spotlight?7:5,0,2*Math.PI);
-      ctx.fillStyle=W.banner(h.side).color;ctx.strokeStyle='#08101a';ctx.lineWidth=2.8;
+      ctx.fillStyle=W.banner(h.side,w).color;ctx.strokeStyle='#08101a';ctx.lineWidth=2.8;
       ctx.stroke();ctx.fill();
       if(spotlight){
         ctx.beginPath();ctx.arc(x,y,10,0,2*Math.PI);

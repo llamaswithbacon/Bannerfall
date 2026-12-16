@@ -18,7 +18,7 @@
       const own=allowed()&&h.side===w.side;
       const trades=own&&a?group.filter(u=>u!==a && (h===a||u===h) && W.nextTo(a,u,w)):[];
       const first=a&&W.leader(a);
-      const native=W.faction(h.side);
+      const native=W.faction(h.side,w);
       const buttons=[];
       if(own && h!==a) buttons.push(selection('select',id,'Take command','primary'));
       if(own && h===a && W.towns(w,h.side).length) buttons.push(btn('visit','Enter town','primary'));
@@ -29,12 +29,12 @@
           <div>
             <p>${icon('wing')} &nbsp; ${h.moves} / ${info.speed} movement</p>
             <p><i class="gem"></i> &nbsp; ${h.mana} / ${W.capacity(h)} mana</p>
-            <p class="emphasis">${h.relics?h.relics+' shrine relic'+(h.relics===1?'':'s'):W.banner(h.side).name}</p>
+            <p class="emphasis">${h.relics?h.relics+' shrine relic'+(h.relics===1?'':'s'):W.banner(h.side,w).name}</p>
           </div>
         </div>
         <p class="intro">${info.description}</p>
         <div class="unit-roster">${W.ranks(h.troops).map(rank=>{
-          const u=W.unit(h.side,rank),d=D.units[u.faction][u.slot],n=rankCount(h.troops,rank);
+          const u=W.unit(h.side,rank,w),d=D.units[u.faction][u.slot],n=rankCount(h.troops,rank);
           const foreign=u.faction!==native;
           return `<button data-roster="${id}" data-slot="${rank}"${foreign?' class="foreign"':''}>
             ${portrait(u)}<span>${d.name}${unitCaption(u.faction,native)}</span><b>${n||'–'}</b>
@@ -47,11 +47,11 @@
     function roster(id,slot){
       const w=world(),h=W.byId(w,id);
       if(!h)return;
-      const u=W.unit(h.side,slot);
+      const u=W.unit(h.side,slot,w);
       if(!u)return;
-      const d=D.units[u.faction][u.slot],n=rankCount(h.troops,slot),native=W.faction(h.side);
+      const d=D.units[u.faction][u.slot],n=rankCount(h.troops,slot),native=W.faction(h.side,w);
       const foreign=u.faction!==native;
-      const canRecruit=W.towns(w,h.side).some(t=>W.faction(t.house??t.owner??h.side)===u.faction);
+      const canRecruit=W.towns(w,h.side).some(t=>W.faction(t.house??t.owner??h.side,w)===u.faction);
       const note=!n?(canRecruit?'Visit a town to recruit this unit.':W.towns(w,h.side).length?'Capture a matching town to recruit this unit.':'Capture a town to recruit this unit.'):'';
       const items=[['Health each',d.hp],['Damage each',d.damage],['Armor',d.armor+'%'],['Movement',d.speed],['Initiative',d.initiative],['Counters',d.counters||1]];
       show('inspect',W.leader(h).name+' &nbsp;·&nbsp; '+d.role+(foreign?' &nbsp;·&nbsp; '+D.factions[u.faction].name:''),d.name,`
@@ -64,13 +64,13 @@
     function exchange(id) {
       const w=world(),a=W.active(w),b=W.byId(w,id);
       if(!allowed()||!a||!b||a.side!==b.side||a===b||!W.nextTo(a,b,w))return;
-      const leftStart=Array.from({length:12},(_,i)=>rankCount(a.troops,i));
-      const rightStart=Array.from({length:12},(_,i)=>rankCount(b.troops,i));
+      const leftStart=Array.from({length:24},(_,i)=>rankCount(a.troops,i));
+      const rightStart=Array.from({length:24},(_,i)=>rankCount(b.troops,i));
       const total=leftStart.map((v,i)=>v+rightStart[i]);
-      const left=W.leader(a),right=W.leader(b),native=W.faction(a.side);
+      const left=W.leader(a),right=W.leader(b),native=W.faction(a.side,w);
       const rows=total.map((n,i)=>{
         if(!n)return '';
-        const u=W.unit(a.side,i),d=D.units[u.faction][u.slot],foreign=u.faction!==native;
+        const u=W.unit(a.side,i,w),d=D.units[u.faction][u.slot],foreign=u.faction!==native;
         return `<label class="exchange-row${foreign?' foreign':''}">
           <span class="exchange-unit">${portrait(u)}<span>${d.name}${unitCaption(u.faction,native)}</span></span><b>${leftStart[i]}</b><input type="range" value="${rightStart[i]}" min="0" max="${n}" step="1" data-transfer="${i}" aria-label="${d.name} for ${right.name}"><b>${rightStart[i]}</b>
         </label>`;
@@ -115,7 +115,7 @@
       confirm.addEventListener('click',()=>{
         evaluate();
         if(!legal||troops.every((n,i)=>n===leftStart[i]))return;
-        const payload=troops.slice(6).some(Boolean)?troops.slice(0,12):troops.slice(0,6);
+        const payload=troops.slice(12).some(Boolean)?troops:troops.slice(6).some(Boolean)?troops.slice(0,12):troops.slice(0,6);
         close(false);
         commit({type:'exchange',id,troops:payload});
       });
@@ -140,15 +140,15 @@
         const units=battle.units.filter(u=>u.side===side&&u.hp>0);
         return `<div><h3>${side===attack?W.leader(h).name:heading}</h3>
           <div class="scouting">${units.map(u=>{
-            const d=rules.def(u),n=rules.count(u),foreign=u.faction<2&&u.faction!==baseFaction;
+            const d=rules.def(u),n=rules.count(u),foreign=u.faction!==2&&u.faction!==baseFaction;
             const label=foreign?`${d.name} · ${D.factions[u.faction].name}`:d.name;
             return `<span class="side${side}${foreign?' foreign':''}" title="${label}">${portrait(u)}<b>${n}</b><small>${d.name}</small></span>`;
           }).join('')}</div></div>`;
       }).join('');
       const house=town?(site.house??site.owner??0):0;
-      const townName=town?(site.name||W.banner(house).name):'';
-      const culture=town?W.banner(house).name:'';
-      const tradition=town?D.factions[W.faction(house)].name:'';
+      const townName=town?(site.name||W.banner(house,w).name):'';
+      const culture=town?W.banner(house,w).name:'';
+      const tradition=town?D.factions[W.faction(house,w)].name:'';
       const townInfo=townName===culture?`${tradition} production, +500 gold/day`:`${culture} culture, ${tradition} production, +500 gold/day`;
       const townReward=town?`${townName} immediately (${townInfo})`:'';
       const prize=wild&&site?.kind==='mine'?'a mine worth 250 gold per day':'a chest with 550 gold';

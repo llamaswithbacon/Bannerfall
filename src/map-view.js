@@ -25,7 +25,11 @@
   const media=matchMedia('(prefers-reduced-motion: reduce)');
   const title={mill:'Windmill',mine:'Gold mine',chest:'Treasure chest',shrine:'Guarded shrine'};
   const px=t=>(col(t)+.5)*100, py=t=>(row(t)+.5)*100;
-  const asset=(hero,i=0)=>'assets/world/'+W.leader(hero).key+i+'.webp';
+  const asset=(hero,i=0)=>{
+    const key=W.leader(hero).key;
+    if(key==='aveline'||key==='morcant')return 'assets/sprites/'+(key==='aveline'?'hart':'mireknight')+'.webp';
+    return 'assets/world/'+key+i+'.webp';
+  };
   const sum=list=>(list||[]).reduce((a,n)=>a+(n||0),0);
   const gold=n=>Number(n).toLocaleString('en-US');
 
@@ -33,8 +37,9 @@
   // A missing painting quietly falls back to the shared dawn or dusk keep.
   const missing=new Set();
   const heritage=site=>site.house??site.owner??site.homeSide??0;
-  const fallbackArt=house=>`assets/world/${W.faction(house)?'dusk':'dawn'}.webp`;
+  const fallbackArt=house=>`assets/world/${['dawn','dusk',null,'heart','mire'][W.faction(house,w)]}.webp`;
   const castleArt=house=>{
+    if(house>=8||W.faction(house,w)!==house%2)return fallbackArt(house);
     const src=`assets/castles/house-${house}.webp`;
     return missing.has(src)?fallbackArt(house):src;
   };
@@ -55,12 +60,12 @@
   const townsOf=side=>side==null||!w?[]:W.towns?W.towns(w,side):
     w.sites.filter(s=>isTown(s)&&!s.spent&&s.owner===side);
   const seatOf=side=>(W.town?W.town(w,side):null)||townsOf(side)[0];
-  const townName=site=>site.name||W.banner(heritage(site)).name;
+  const townName=site=>site.name||W.banner(heritage(site),w).name;
   const actor=()=>h?h.side:w.side;
   const ranks=troops=>W.ranks?W.ranks(troops):[0,1,2,3,4,5];
   const unitOf=(side,i)=>{
-    if(W.unit)return W.unit(side,i);
-    const faction=(W.faction(side)+(i>=6?1:0))%2;
+    if(W.unit)return W.unit(side,i,w);
+    const faction=(W.faction(side,w)+(i>=6?1:0))%2;
     return {side:faction,faction,slot:i%6};
   };
   // Neutral packs and stationed troops both have to be beaten before a
@@ -85,8 +90,8 @@
   function townTip(site,side){
     const house=heritage(site),stationed=sum(site.garrison),pack=sum(site.guard);
     const parts=[townName(site)];
-    parts.push(site.owner==null?'Independent town':site.owner===side?'Your town':'Held by '+W.banner(site.owner).name);
-    if(house!==site.owner)parts.push('Founded by '+W.banner(house).name);
+    parts.push(site.owner==null?'Independent town':site.owner===side?'Your town':'Held by '+W.banner(site.owner,w).name);
+    if(house!==site.owner)parts.push('Founded by '+W.banner(house,w).name);
     parts.push(stationed?`Garrison of ${stationed} · ${garrisonText(site)}`:'No garrison');
     if(pack)parts.push('Guarded by '+guardText(site));
     if(site.owner!==side)parts.push(stationed||pack?'Win the battle to claim it':'Ride in to claim it unopposed');
@@ -104,7 +109,7 @@
     const name=townName(site),side=actor(),stationed=sum(site.garrison);
     if(site.owner===side)return 'Visit '+name;
     if(sum(site.guard))return `Storm ${name} · ${guardText(site)} guard the gates`;
-    const court=site.owner==null?'':' of '+W.banner(site.owner).name;
+    const court=site.owner==null?'':' of '+W.banner(site.owner,w).name;
     if(stationed)return `Besiege ${name}${court} · ${stationed} defenders`;
     return `Claim ${name}${court} · Unopposed`;
   }
@@ -301,7 +306,7 @@
     return {...waiting,side,waiting:true,pos:anchor(side),moves:0};
   }
   function bannerCrest(side,controller){
-    const crest=W.banner(side),fallen=w.players[side]?.defeated;
+    const crest=W.banner(side,w),fallen=w.players[side]?.defeated;
     const note=fallen?'Fallen':sight&&side!==viewer?'Out of sight':townsOf(side).length?'No commander in the field':'No towns held';
     return `<span class="hero-medallion"><img src="${crest.portrait}" alt="" draggable="false"><i></i></span>
       <span class="hero-data"><span class="hero-name">${esc(crest.name)} <em>${controller}</em></span>
@@ -313,7 +318,7 @@
     const leader=displayedLeader(side);
     el.hidden=false;el.dataset.hero=side;
     el.classList.toggle('vacant',!leader);
-    const crest=W.banner(side);
+    const crest=W.banner(side,w);
     if(leader){
       const info=W.leader(leader);
       el.innerHTML=A.captain(flank,controller(side),leader.mana,false,W.capacity(leader),info);
@@ -327,7 +332,7 @@
   }
   function army(displayed,mine,allowed,myTowns){
     if(displayed&&!displayed.waiting){
-      const native=W.faction(displayed.side);
+      const native=W.faction(displayed.side,w);
       return ranks(displayed.troops).map(i=>{
         const n=displayed.troops[i]||0,u=unitOf(displayed.side,i),unit=D.units[u.faction][u.slot];
         const foreign=u.faction!==native;
@@ -339,12 +344,12 @@
     const open=allowed&&mine===w.side&&myTowns.length>0;
     const where=myTowns.length?'':' · Seize a town first';
     if(hall.length){
-      const c=W.commanders[hall[0].id];
+      const c=W.commander?.(hall[0].id,w)??W.commanders[hall[0].id];
       const more=hall.length>1?` · ${hall.length-1} more in the hall`:'';
       return `<button class="rehire" data-do="rehire" ${open?'':'disabled'} aria-label="Rehire ${c.name} for ${gold(c.cost)} gold${more}${where}">
         <img src="${c.portrait}" alt=""><span><b>Rehire ${esc(c.name)}</b><small>${gold(c.cost)} gold${more}${where}</small></span></button>`;
     }
-    const crest=W.banner(mine);
+    const crest=W.banner(mine,w);
     return `<button class="rehire hire" data-do="rehire" ${open?'':'disabled'} aria-label="Hire a commander${where}">
       <img src="${crest.portrait}" alt=""><span><b>Hire a commander</b><small>${myTowns.length?'Choose a leader in town':'Seize a town first'}</small></span></button>`;
   }
@@ -393,7 +398,7 @@
     $('points').innerHTML=(sight?.sites||w.sites).filter(site=>!site.spent).map(site=>
       visible(site.pos)?siteButton(site):siteButton(site).replace('class="map-object','class="map-object remembered')).join('');
     $('riders').innerHTML=w.heroes.filter(u=>visible(u.pos)).map(rider).join('');
-    $('army-label').textContent=!displayed?W.banner(mine).name+' · Command hall':
+    $('army-label').textContent=!displayed?W.banner(mine,w).name+' · Command hall':
       displayed.waiting?'Command hall':info.name+' · Army';
     $('warband').innerHTML=army(displayed,mine,allowed,myTowns);
     $('warband').classList.toggle('mixed',!!displayed&&!displayed.waiting&&displayed.troops.length>6);
@@ -406,7 +411,7 @@
     goTown.title=!myTowns.length?'You hold no towns':myTowns.length>1?`Choose one of your ${myTowns.length} towns (T)`:
       `Manage ${townName(myTowns[0])} · buildings, recruits and garrison (T)`;
     const runner=mine===w.side?h:null;
-    rideHome.querySelector('img').src=displayed?asset(displayed):W.banner(mine).portrait;
+    rideHome.querySelector('img').src=displayed?asset(displayed):W.banner(mine,w).portrait;
     rideHome.disabled=!allowed||!runner||!runner.moves||!myTowns.length||
       myTowns.length===1&&myTowns[0].pos===runner.pos;
     rideHome.title=!myTowns.length?'You hold no towns':myTowns.length>1?'Ride to one of your towns (H)':`Ride to ${townName(myTowns[0])} (H)`;
@@ -416,8 +421,8 @@
     const ownTownHere=h&&isTown(seenSite(h.pos))&&seenSite(h.pos).owner===h.side;
     const actingTowns=townsOf(w.side);
     baseHint=w.winner!==null?'Match complete · View results in the menu':
-      !allowed&&sight&&w.side!==mine?W.banner(w.side).name+' is taking a turn…':
-      !allowed?(h?W.leader(h).name+' is moving…':W.banner(w.side).name+' is regrouping…'):
+      !allowed&&sight&&w.side!==mine?W.banner(w.side,w).name+' is taking a turn…':
+      !allowed?(h?W.leader(h).name+' is moving…':W.banner(w.side,w).name+' is regrouping…'):
       !h?(w.players[w.side].retreated?.length?'Rehire a commander in town or end your turn to earn gold':
         'Hire a commander in town or end your turn to earn gold'):
       !actingTowns.length?'You hold no towns · Seize one to recruit and rehire':
@@ -470,7 +475,7 @@
     const duration=media.matches||document.hidden?0:180/speed;
     for(const t of e.path){
       const direction=Math.sign(col(t)-col(last));
-      if(direction) figure.style.scale=direction===(W.faction(runner.side)? -1:1)?'1':'-1 1';
+      if(direction) figure.style.scale=direction===([1,4].includes(runner.culture??W.faction(runner.side,w))? -1:1)?'1':'-1 1';
       if(duration && !document.hidden) {
         root.BannerAudio.play('trail',{pan:x(t)/70-.7});
         figure.src=asset(runner,1);
@@ -503,11 +508,11 @@
       if(distant&&!['dawn','engage','fallen',...captures].includes(e.type))continue;
       switch(e.type) {
         case 'travel':await ride(e,before,speed);break;
-        case 'fallen':handlers.toast(W.banner(e.side).name+' has fallen.');break;
+        case 'fallen':handlers.toast(W.banner(e.side,w).name+' has fallen.');break;
         case 'treasure':root.BannerAudio.play('treasure');reward('+'+e.amount+' gold',e.pos);break;
         case 'mine':root.BannerAudio.play('mine');reward('+250 gold / day',e.pos);break;
         case 'mill':root.BannerAudio.play('level');reward('+3 movement',e.pos);break;
-        case 'hire':root.BannerAudio.play('recruit');reward(W.commanders[e.id].name+' hired',e.pos);break;
+        case 'hire':root.BannerAudio.play('recruit');reward((W.commander?.(e.id,w)??W.commanders[e.id]).name+' hired',e.pos);break;
         case 'encounter':case 'engage':root.BannerAudio.play('encounter');break;
         case 'dawn':root.BannerAudio.play('dawn');break;
         case 'visit':root.BannerAudio.play('visit');break;

@@ -3,7 +3,8 @@
  * Classic script, no dependencies. Exposes globalThis.BannerTown.
  *
  *   var close = BannerTown.open(host, {
- *     human: 0 | 1, mode: 'solo' | 'hotseat',
+ *     human: 0 | 1, mode: 'solo' | 'hotseat' | 'online',
+ *     cultures: [0 | 1 | 3 | 4, 0 | 1 | 3 | 4], // optional, defaults to [0, 1]
  *     factions: [{name, hero, portrait}, {name, hero, portrait}],
  *     units: [[6 defs], [6 defs]],
  *     onStart: function (armies) {},   // [[n x6], [n x6]]
@@ -13,7 +14,7 @@
  *
  * World map visit (one hero, one town, one visit):
  *   BannerTown.open(host, {
- *     mode: 'world', human: side, units, factions,
+ *     mode: 'world', human: 0 | 1 | 3 | 4, units, factions, // sparse arrays indexed by faction id
  *     visit: {plan, gold, day, builtToday, stock},   // plan from economy.newState() shape
  *     commanders: [{id, name, title, portrait, description, retinue, cost, unavailable}],  // optional
  *     onCommit: function (nextPlan, hiredIds) {},    // {built, expanded, troops}, [unique integer ids]
@@ -38,18 +39,21 @@
  *   economy.garrisonValid(total, garrison, {slots, visitor, heroMin}) and
  *   economy.heroTroops(total, garrison) are pure helpers for authority checks.
  *
- * Foreign troops (the opposite tradition, units[1 - human]) in a conquered town:
- *   garrison.foreign: [6 counts] in the garrison, garrison.visitor.foreign: [6 counts]
- *   with the visitor. Both default to zeros. They are never hired here, only moved.
+ * Foreign troops (other playable traditions) in a conquered town:
+ *   garrison.foreign: [6 or 18 counts] in the garrison, garrison.visitor.foreign: [6 or 18 counts]
+ *   with the visitor. Both default to zeros. 6-count legacy arrays represent ranks 6..11; 18-count
+ *   arrays represent all three foreign traditions (ranks 6..23 via BannerData.rankFaction(human, 6+i),
+ *   slot i%6). They are never hired here, only moved.
  *   visit.plan.troops, nextPlan.troops, garrisonTroops and visitCost stay LOCAL only.
  *   When either foreign field is supplied, commit calls
  *     onCommit(nextPlan, hiredIds, garrisonTroops, foreignGarrison)
+ *   returning foreignGarrison in the same length (6 or 18) as received,
  *   and visitor foreign = (garrison.foreign + visitor.foreign) - foreignGarrison.
- *   Limits: the garrison holds at most `slots` distinct types across BOTH traditions,
- *   the visitor at most 6 distinct types and at least one creature across both.
+ *   Limits: the garrison holds at most `slots` distinct types across all traditions,
+ *   the visitor at most 6 distinct types and at least one creature across all.
  *   economy.validExchange(total, garrison, foreignTotal, foreignGarrison, {slots, visitor, heroMin})
- *   is the matching pure check.
- *   Art: assets/towns/<dawn|dusk>-court.webp, assets/buildings/<dawn|dusk>-<0..5>[-up].webp.
+ *   is the matching pure check (supporting both 6-count and 18-count foreign arrays).
+ *   Art: assets/towns/<dawn|dusk|heart|mire>-court.webp, assets/buildings/<dawn|dusk|heart|mire>-<0..5>[-up].webp.
  *
  * BannerTown.economy holds the pure rules used by both the human UI and the AI.
  */
@@ -83,18 +87,64 @@
     'Costly ranged power. Wants a strong line in front.',
     'The finest troops in the land. Few, mighty and very costly.'
   ];
+  var PLAYABLE = [0, 1, 3, 4];
   var BUILDINGS = [
     ['Barracks', 'Archery Range', 'Griffin Aerie', 'Lancer Stables', 'Sage Tower', 'Seraph Sanctum'],
-    ['Bone Barracks', 'Shadow Lodge', 'Gargoyle Spire', 'Reaver Kennels', 'Lich Crypt', 'Dragon Cave']
+    ['Bone Barracks', 'Shadow Lodge', 'Gargoyle Spire', 'Reaver Kennels', 'Lich Crypt', 'Dragon Cave'],
+    null,
+    ['Heartwood Hall', 'Briar Range', 'Sunmoth Bower', 'Hart Paddock', 'Druid Circle', 'Elderwing Roost'],
+    ['Blight Barracks', 'Fen Lodge', 'Bloodgnat Hive', 'Mire Stables', 'Plague Ward', 'Knell Belfry']
   ];
-  var TOWN_ART = ['assets/towns/dawn.webp', 'assets/towns/dusk.webp'];
-  var COURT_ART = ['assets/towns/dawn-court.webp', 'assets/towns/dusk-court.webp'];
-  var TOWN_ICON = ['assets/world/dawn.webp', 'assets/world/dusk.webp'];
-  var ART_KEY = ['dawn', 'dusk'];
+  var TOWN_ART = [
+    'assets/towns/dawn.webp',
+    'assets/towns/dusk.webp',
+    null,
+    'assets/towns/heart.webp',
+    'assets/towns/mire.webp'
+  ];
+  var COURT_ART = [
+    'assets/towns/dawn-court.webp',
+    'assets/towns/dusk-court.webp',
+    null,
+    'assets/towns/heart-court.webp',
+    'assets/towns/mire-court.webp'
+  ];
+  var TOWN_ICON = [
+    'assets/world/dawn.webp',
+    'assets/world/dusk.webp',
+    null,
+    'assets/world/heart.webp',
+    'assets/world/mire.webp'
+  ];
+  var ART_KEY = ['dawn', 'dusk', null, 'heart', 'mire'];
   var DEFAULT_FACTIONS = [
     { name: 'Dawnspire', hero: 'Elara', portrait: 'assets/portraits/elara.webp' },
-    { name: 'Hollow Court', hero: 'Vael', portrait: 'assets/portraits/vael.webp' }
+    { name: 'Hollow Court', hero: 'Vael', portrait: 'assets/portraits/vael.webp' },
+    null,
+    { name: 'Heartbough', hero: 'Aveline', portrait: 'assets/portraits/aveline.webp' },
+    { name: 'The Plague Baron', hero: 'Morcant', portrait: 'assets/portraits/morcant.webp' }
   ];
+
+  function isPlayable(id) { return id === 0 || id === 1 || id === 3 || id === 4; }
+  function normalizeCulture(id, fallback) { return isPlayable(id) ? id : (isPlayable(fallback) ? fallback : 0); }
+  function viewCulture(v) { return normalizeCulture(v.culture != null ? v.culture : v.side, 0); }
+  function rankFaction(human, rank) {
+    if (root.BannerData && typeof root.BannerData.rankFaction === 'function') {
+      return root.BannerData.rankFaction(human, rank);
+    }
+    var idx = PLAYABLE.indexOf(human);
+    if (idx < 0 || rank < 0 || rank >= PLAYABLE.length * SLOTS) return undefined;
+    return PLAYABLE[idx ^ Math.floor(rank / SLOTS)];
+  }
+  function makeForeignCatalog(human, units, flen) {
+    var cache = {}, out = [];
+    for (var i = 0; i < flen; i++) {
+      var fid = rankFaction(human, SLOTS + i);
+      if (!cache[fid]) cache[fid] = makeCatalog(units && units[fid]);
+      out.push(cache[fid][i % SLOTS]);
+    }
+    return out;
+  }
 
   function toInt(v, d) {
     var n = Number(v);
@@ -246,8 +296,8 @@
   }
   function stackMight(cat, i, n) { return n * unitMight(cat[i]); }
   function armyMight(troops, cat) {
-    var m = 0;
-    for (var i = 0; i < SLOTS; i++) m += stackMight(cat, i, troops[i]);
+    var m = 0, n = troops && cat ? Math.min(troops.length, cat.length) : 0;
+    for (var i = 0; i < n; i++) m += stackMight(cat, i, troops[i]);
     return Math.round(m);
   }
   var DIVERSITY = [0, 1, 1.1, 1.17, 1.21, 1.23, 1.24];
@@ -438,17 +488,22 @@
   /* ------------------------------------------------------------------ */
 
   var GARRISON_SLOTS = 4;
+  var FOREIGN_SLOTS = SLOTS * 3;
 
-  function isSix(a) {
-    if (!Array.isArray(a) || a.length !== SLOTS) return false;
-    for (var i = 0; i < SLOTS; i++) if (!isCount(a[i])) return false;
+  function isForeignLen(n) { return n === SLOTS || n === FOREIGN_SLOTS; }
+  function isCounts(a, len) {
+    if (!Array.isArray(a) || a.length !== len) return false;
+    for (var i = 0; i < len; i++) if (!isCount(a[i])) return false;
     return true;
   }
+  function isSix(a) { return isCounts(a, SLOTS); }
+  function isForeignCounts(a) { return Array.isArray(a) && isForeignLen(a.length) && isCounts(a, a.length); }
+  function sumN(a) { var n = 0; for (var i = 0; i < a.length; i++) n += a[i]; return n; }
   function sum6(a) { var n = 0; for (var i = 0; i < SLOTS; i++) n += a[i]; return n; }
-  /** Number of distinct troop types (non-zero counts) in six counts. */
+  /** Number of distinct troop types (non-zero counts) in a troop count array. */
   function troopTypes(t) {
     var n = 0;
-    for (var i = 0; i < SLOTS; i++) if (t[i] > 0) n++;
+    for (var i = 0; i < t.length; i++) if (t[i] > 0) n++;
     return n;
   }
   /** Visiting hero counts = total - garrison, or null if malformed or any count would go negative. */
@@ -456,6 +511,16 @@
     if (!isSix(total) || !isSix(garrison)) return null;
     var out = [];
     for (var i = 0; i < SLOTS; i++) {
+      if (garrison[i] > total[i]) return null;
+      out.push(total[i] - garrison[i]);
+    }
+    return out;
+  }
+  /** Foreign hero counts = total - garrison for 6 (legacy) or 18 (3-tradition) matching arrays. */
+  function diffForeign(total, garrison) {
+    if (!isForeignCounts(total) || !isForeignCounts(garrison) || total.length !== garrison.length) return null;
+    var out = [];
+    for (var i = 0; i < total.length; i++) {
       if (garrison[i] > total[i]) return null;
       out.push(total[i] - garrison[i]);
     }
@@ -483,25 +548,30 @@
   }
 
   var ARMY_TYPES = 6;
-  function zeros6() { return [0, 0, 0, 0, 0, 0]; }
+  function zerosN(n) {
+    var out = [];
+    for (var i = 0; i < n; i++) out.push(0);
+    return out;
+  }
+  function zeros6() { return zerosN(SLOTS); }
 
   /**
-   * Pure check for a garrison exchange across both troop traditions.
+   * Pure check for a garrison exchange across local and foreign troop traditions.
    * total / garrison = six LOCAL counts (plan troops and the garrison share).
-   * foreignTotal / foreignGarrison = six counts of the opposite tradition.
+   * foreignTotal / foreignGarrison = six (legacy) or eighteen (three-tradition) foreign counts.
    * opts = {slots = 4, visitor = false, heroMin = visitor ? 1 : 0}.
-   * Garrison: at most `slots` distinct types across both. Without a visitor it holds
-   * everything. Visitor: at most 6 distinct types and at least heroMin creatures across both.
+   * Garrison: at most `slots` distinct types across all traditions. Without a visitor it holds
+   * everything. Visitor: at most 6 distinct types and at least heroMin creatures across all.
    */
   function validExchange(total, garrison, foreignTotal, foreignGarrison, opts) {
     try {
       opts = opts || {};
       var slots = opts.slots == null ? GARRISON_SLOTS : opts.slots;
       if (!isCount(slots) || slots < 1 || slots > SLOTS) return false;
-      var hero = heroTroops(total, garrison), fhero = heroTroops(foreignTotal, foreignGarrison);
+      var hero = heroTroops(total, garrison), fhero = diffForeign(foreignTotal, foreignGarrison);
       if (!hero || !fhero) return false;
       if (troopTypes(garrison) + troopTypes(foreignGarrison) > slots) return false;
-      var heroTotal = sum6(hero) + sum6(fhero);
+      var heroTotal = sum6(hero) + sumN(fhero);
       if (!isCount(heroTotal)) return false;
       if (!opts.visitor) return heroTotal === 0;
       if (troopTypes(hero) + troopTypes(fhero) > ARMY_TYPES) return false;
@@ -520,21 +590,27 @@
     var slots = g.slots == null ? GARRISON_SLOTS : g.slots;
     if (!isCount(slots) || slots < 1 || slots > SLOTS || !isSix(g.troops)) throw new Error(bad);
     var troops = g.troops.slice();
-    if (g.foreign != null && !isSix(g.foreign)) throw new Error(bad + ' foreign troops');
-    var foreign = g.foreign != null ? g.foreign.slice() : zeros6();
-    var hasForeign = g.foreign != null;
-    if (troopTypes(troops) + troopTypes(foreign) > slots) throw new Error(bad + ': more troop types than slots');
-    var visitor = null, vt = g.visitor;
+    if (g.foreign != null && !isForeignCounts(g.foreign)) throw new Error(bad + ' foreign troops');
+    var vt = g.visitor;
     if (vt != null) {
       if (typeof vt !== 'object' || !isSix(vt.troops)) throw new Error(bad + ' visitor');
-      if (vt.foreign != null && !isSix(vt.foreign)) throw new Error(bad + ' visitor foreign troops');
-      if (vt.foreign != null) hasForeign = true;
+      if (vt.foreign != null && !isForeignCounts(vt.foreign)) throw new Error(bad + ' visitor foreign troops');
+      if (g.foreign != null && vt.foreign != null && g.foreign.length !== vt.foreign.length) {
+        throw new Error(bad + ' foreign troops');
+      }
+    }
+    var hasForeign = g.foreign != null || (vt != null && vt.foreign != null);
+    var flen = g.foreign != null ? g.foreign.length : (vt != null && vt.foreign != null ? vt.foreign.length : SLOTS);
+    var foreign = g.foreign != null ? g.foreign.slice() : zerosN(flen);
+    if (troopTypes(troops) + troopTypes(foreign) > slots) throw new Error(bad + ': more troop types than slots');
+    var visitor = null;
+    if (vt != null) {
       visitor = {
         id: vt.id,
         name: String(vt.name == null ? '' : vt.name) || 'Commander',
         portrait: typeof vt.portrait === 'string' ? vt.portrait : '',
         troops: vt.troops.slice(),
-        foreign: vt.foreign != null ? vt.foreign.slice() : zeros6()
+        foreign: vt.foreign != null ? vt.foreign.slice() : zerosN(flen)
       };
       if (troopTypes(visitor.troops) + troopTypes(visitor.foreign) > ARMY_TYPES) {
         throw new Error(bad + ': the visitor leads more than ' + ARMY_TYPES + ' troop types');
@@ -546,8 +622,8 @@
       }
     }
     var ftotal = foreign.map(function (n, k) { return n + (visitor ? visitor.foreign[k] : 0); });
-    if (!isSix(ftotal)) throw new Error(bad + ' foreign troops');
-    return { slots: slots, troops: troops, visitor: visitor, foreign: foreign, ftotal: ftotal, hasForeign: hasForeign };
+    if (!isCounts(ftotal, flen)) throw new Error(bad + ' foreign troops');
+    return { slots: slots, troops: troops, visitor: visitor, foreign: foreign, ftotal: ftotal, flen: flen, hasForeign: hasForeign };
   }
 
   /* ------------------------------------------------------------------ */
@@ -613,14 +689,14 @@
   }
 
   function renderBuildings(v) {
-    var s = v.state, cat = v.cat, html = '';
+    var s = v.state, cat = v.cat, cul = viewCulture(v), html = '';
     for (var i = 0; i < SLOTS; i++) {
       var c = cat[i], built = s.built[i];
       var status = built
         ? (s.expanded[i] ? 'Expanded' : 'Built')
         : (buildBlock(s, cat, i) && plotsUsed(s) >= RULES.plots ? 'No free plot' : 'Build ' + fmt(c.build) + 'g');
       var troops = built ? s.troops[i] + ' / ' + capOf(s, cat, i) : ROLES[i];
-      var label = BUILDINGS[v.side][i] + ', ' + c.name + '. ' + status + '. ' +
+      var label = BUILDINGS[cul][i] + ', ' + c.name + '. ' + status + '. ' +
         (built ? s.troops[i] + ' of ' + capOf(s, cat, i) + ' recruited.' : '');
       html += '<li><button type="button" class="bt-bld' + (built ? ' is-built' : '') +
         (s.expanded[i] ? ' is-expanded' : '') + (v.selected === i ? ' is-selected' : '') +
@@ -628,7 +704,7 @@
         '" aria-label="' + esc(label) + '">' +
         '<span class="bt-bld-art"><img src="' + esc(unitArt(c)) + '" alt=""></span>' +
         '<span class="bt-bld-text">' +
-          '<span class="bt-bld-name">' + esc(BUILDINGS[v.side][i]) + '</span>' +
+          '<span class="bt-bld-name">' + esc(BUILDINGS[cul][i]) + '</span>' +
           '<span class="bt-bld-unit">' + esc(c.name) + '</span>' +
           '<span class="bt-bld-foot"><span class="bt-bld-status">' + esc(status) + '</span>' +
           '<span class="bt-bld-troops">' + esc(troops) + '</span></span>' +
@@ -649,7 +725,7 @@
   function renderDetail(v) {
     var s = v.state, cat = v.cat, i = v.selected, c = cat[i], d = c.def || {};
     var built = s.built[i], left = goldLeft(s, cat), cap = capOf(s, cat, i);
-    var bName = BUILDINGS[v.side][i];
+    var bName = BUILDINGS[viewCulture(v)][i];
     var buildSec;
     if (!built) {
       var why = buildBlock(s, cat, i);
@@ -762,8 +838,9 @@
       body = '<p>You still have ' + fmt(goldLeft(v.state, v.cat)) + ' gold and room to recruit. Unspent gold does not follow you into battle.</p>';
       actions = btn('modal-no', 'Keep recruiting', { cls: 'bt-btn' }) + btn('modal-march', 'March anyway', { cls: 'bt-btn bt-btn-gold' });
     } else if (m.type === 'pass') {
+      var passCul = normalizeCulture(v.cultures ? v.cultures[1] : 1, 1);
       title = 'Hand over to ' + esc(v.factions[1].hero);
-      body = '<div class="bt-pass"><img class="bt-portrait" src="' + esc(v.factions[1].portrait) + '" alt="">' +
+      body = '<div class="bt-pass bt-side-' + passCul + '"><img class="bt-portrait" src="' + esc(v.factions[1].portrait) + '" alt="">' +
         '<p>' + esc(v.factions[0].name) + '’s muster is sealed and hidden. Commander ' + esc(v.factions[1].hero) +
         ' of ' + esc(v.factions[1].name) + ', take the seat and prepare your army with the same treasury.</p></div>';
       actions = btn('modal-pass', 'Begin ' + esc(v.factions[1].name) + ' preparations', { cls: 'bt-btn bt-btn-gold' });
@@ -771,11 +848,13 @@
       wide = ' bt-modal-wide';
       title = 'Scouts report';
       var foe = v.factions[v.aiSide];
+      var myCul = viewCulture(v);
+      var aiCul = normalizeCulture(v.aiCulture != null ? v.aiCulture : v.aiSide, 1);
       body = '<p>' + esc(foe.name) + ' marches under Commander ' + esc(foe.hero) + ', raised with the same ' + fmt(RULES.gold) +
         ' gold and ' + RULES.plots + ' plots.</p>' +
-        '<div class="bt-report"><div class="bt-report-side bt-side-' + v.side + '"><h3>' + esc(v.faction.name) + ' &middot; Might ' + fmt(armyMight(v.state.troops, v.cat)) + '</h3>' +
+        '<div class="bt-report"><div class="bt-report-side bt-side-' + myCul + '"><h3>' + esc(v.faction.name) + ' &middot; Might ' + fmt(armyMight(v.state.troops, v.cat)) + '</h3>' +
           renderChips(v.state.troops, v.cat, false) + '</div>' +
-        '<div class="bt-report-side bt-side-' + v.aiSide + '"><h3>' + esc(foe.name) + ' &middot; Might ' + fmt(armyMight(m.ai.troops, v.cats[v.aiSide])) + '</h3>' +
+        '<div class="bt-report-side bt-side-' + aiCul + '"><h3>' + esc(foe.name) + ' &middot; Might ' + fmt(armyMight(m.ai.troops, v.cats[v.aiSide])) + '</h3>' +
           renderChips(m.ai.troops, v.cats[v.aiSide], false) + '</div></div>';
       actions = btn('modal-battle', 'To battle! <span aria-hidden="true">&#9876;</span>', { cls: 'bt-btn bt-btn-gold bt-btn-march' });
     }
@@ -837,11 +916,14 @@
   function wHired(w, i) { return w.next.troops[i] - w.base.troops[i]; }
   function wActionUsed(w) { return w.visit.builtToday || worldActions(w.base, w.next) > 0; }
   function wPending(w) {
-    for (var i = 0; i < SLOTS; i++) {
+    var i;
+    for (i = 0; i < SLOTS; i++) {
       if (w.next.built[i] !== w.base.built[i] || w.next.expanded[i] !== w.base.expanded[i] ||
         w.next.troops[i] !== w.base.troops[i]) return true;
       if (w.g && w.g.troops[i] !== w.g.base[i]) return true;
-      if (w.g && w.g.fgar[i] !== w.g.fbase[i]) return true;
+    }
+    if (w.g) {
+      for (i = 0; i < w.g.fgar.length; i++) if (w.g.fgar[i] !== w.g.fbase[i]) return true;
     }
     return wHiredCount(w) > 0;
   }
@@ -864,11 +946,11 @@
   function fHero(w, i) { return w.g.ftotal[i] - w.g.fgar[i]; }
   function fHeroArmy(w) {
     var out = [];
-    for (var i = 0; i < SLOTS; i++) out.push(fHero(w, i));
+    for (var i = 0; i < w.g.ftotal.length; i++) out.push(fHero(w, i));
     return out;
   }
-  function gHasForeign(w) { return sum6(w.g.ftotal) > 0; }
-  function gHeroTotal(w) { return w.g.visitor ? sum6(gHeroArmy(w)) + sum6(fHeroArmy(w)) : 0; }
+  function gHasForeign(w) { return sumN(w.g.ftotal) > 0; }
+  function gHeroTotal(w) { return w.g.visitor ? sum6(gHeroArmy(w)) + sumN(fHeroArmy(w)) : 0; }
   function gHeroTypes(w) { return troopTypes(gHeroArmy(w)) + troopTypes(fHeroArmy(w)); }
   function gTypes(w) { return troopTypes(w.g.troops) + troopTypes(w.g.fgar); }
   function gHeroMin(w) { return w.g.visitor && w.g.heroStart > 0 ? 1 : 0; }
@@ -971,9 +1053,10 @@
     var used = w.visit.builtToday, planned = !used && worldActions(w.base, w.next) > 0;
     var actionValue = used ? 'Used' : planned ? 'Planned' : 'Ready';
     var actionNote = used ? 'Already built here today' : planned ? 'Confirmed when you leave' : 'One build or expansion';
+    var cul = viewCulture(v);
     var portrait = f.portrait, sub = esc(f.hero) + ' visits the town', vis = w.g && w.g.visitor;
     if (w.g) {
-      portrait = vis ? vis.portrait : TOWN_ICON[v.side];
+      portrait = vis ? vis.portrait : TOWN_ICON[cul];
       sub = vis ? esc(vis.name) + ' is at the gates' : 'No commander in town. Recruits join the garrison.';
     }
     return '<header class="bt-top">' +
@@ -1069,14 +1152,14 @@
   }
 
   function renderWorldBuildings(v) {
-    var w = v.world, cat = w.cat, html = '';
+    var w = v.world, cat = w.cat, cul = viewCulture(v), html = '';
     for (var i = 0; i < SLOTS; i++) {
       var c = cat[i], built = w.next.built[i], isNew = built && !w.base.built[i];
       var newExp = w.next.expanded[i] && !w.base.expanded[i];
       var status = isNew ? 'New today' : newExp ? 'Expanding' : built ? (w.next.expanded[i] ? 'Expanded' : 'Built')
         : (wActionBlock(w) ? 'Not today' : 'Build ' + fmt(c.build) + 'g');
       var foot = built ? w.visit.stock[i] - wHired(w, i) + ' to hire' : ROLES[i];
-      var label = BUILDINGS[v.side][i] + ', ' + c.name + '. ' + status + '. ' +
+      var label = BUILDINGS[cul][i] + ', ' + c.name + '. ' + status + '. ' +
         (built ? foot + '. ' + w.next.troops[i] + ' in your army.' : '');
       html += '<li><button type="button" class="bt-bld' + (built ? ' is-built' : '') +
         (w.next.expanded[i] ? ' is-expanded' : '') + (isNew || newExp ? ' is-pending' : '') + (v.selected === i ? ' is-selected' : '') +
@@ -1084,7 +1167,7 @@
         '" aria-label="' + esc(label) + '">' +
         '<span class="bt-bld-art"><img src="' + esc(unitArt(c)) + '" alt=""></span>' +
         '<span class="bt-bld-text">' +
-          '<span class="bt-bld-name">' + esc(BUILDINGS[v.side][i]) + '</span>' +
+          '<span class="bt-bld-name">' + esc(BUILDINGS[cul][i]) + '</span>' +
           '<span class="bt-bld-unit">' + esc(c.name) + '</span>' +
           '<span class="bt-bld-foot"><span class="bt-bld-status">' + esc(status) + '</span>' +
           '<span class="bt-bld-troops">' + esc(foot) + '</span></span>' +
@@ -1100,7 +1183,7 @@
 
   function renderWorldDetail(v) {
     var w = v.world, cat = w.cat, i = v.selected, c = cat[i], d = c.def || {};
-    var bName = BUILDINGS[v.side][i], built = w.next.built[i];
+    var bName = BUILDINGS[viewCulture(v)][i], built = w.next.built[i];
     var buildSec = worldBuildSection(v);
 
     var step = bigStep(c), max = wHireMax(w, i), n = wHired(w, i), stock = w.visit.stock[i];
@@ -1158,7 +1241,7 @@
 
   /** Building art with a fallback chain (upgraded art falls back to the base art). '' when all are missing. */
   function buildingImg(v, i, up, cls) {
-    var base = 'assets/buildings/' + ART_KEY[v.side] + '-' + i;
+    var base = 'assets/buildings/' + ART_KEY[viewCulture(v)] + '-' + i;
     var list = up ? [base + '-up.webp', base + '.webp'] : [base + '.webp'];
     var miss = v.missing || {};
     for (var k = 0; k < list.length; k++) {
@@ -1171,9 +1254,9 @@
   }
 
   function renderCity(v) {
-    var w = v.world, cat = w.cat, g = w.g, vis = g.visitor, html = '';
+    var w = v.world, cat = w.cat, g = w.g, vis = g.visitor, cul = viewCulture(v), html = '';
     for (var i = 0; i < SLOTS; i++) {
-      var c = cat[i], name = BUILDINGS[v.side][i];
+      var c = cat[i], name = BUILDINGS[cul][i];
       var built = w.next.built[i], isNew = built && !w.base.built[i];
       var exp = w.next.expanded[i], newExp = exp && !w.base.expanded[i];
       var avail = built ? w.visit.stock[i] - wHired(w, i) : 0;
@@ -1219,7 +1302,8 @@
 
   function renderGarrisonDetail(v) {
     var w = v.world, g = w.g, vis = g.visitor, cat = w.cat, i = v.selected, c = cat[i], d = c.def || {};
-    var bName = BUILDINGS[v.side][i], built = w.next.built[i];
+    var cul = viewCulture(v);
+    var bName = BUILDINGS[cul][i], built = w.next.built[i];
     var dest = gDest(w), step = bigStep(c), max = wHireMax(w, i), n = wHired(w, i), stock = w.visit.stock[i];
     var lo = n - gRemovable(w, i), pct = stock ? Math.round(100 * n / stock) : 0;
     var block = gDestBlock(w, i);
@@ -1232,7 +1316,7 @@
           btn('wdest', face(vis.name, vis.portrait, 'bt-dest-face') + '<span>' + esc(vis.name) + '</span>',
             { n: 0, fid: 'dest-hero', cls: 'bt-btn bt-dest-btn' + (dest === 'hero' ? ' is-on' : ''), pressed: dest === 'hero',
               aria: 'Recruits join ' + vis.name }) +
-          btn('wdest', '<img class="bt-dest-face" src="' + esc(TOWN_ICON[v.side]) + '" alt=""><span>Garrison</span>',
+          btn('wdest', '<img class="bt-dest-face" src="' + esc(TOWN_ICON[cul]) + '" alt=""><span>Garrison</span>',
             { n: 1, fid: 'dest-garrison', cls: 'bt-btn bt-dest-btn' + (dest === 'garrison' ? ' is-on' : ''), pressed: dest === 'garrison',
               aria: 'Recruits join the garrison' }) +
         '</div>'
@@ -1285,7 +1369,7 @@
   }
 
   function renderExchange(v) {
-    var w = v.world, g = w.g, vis = g.visitor, i = v.selected, c = w.cat[i];
+    var w = v.world, g = w.g, vis = g.visitor, i = v.selected, c = w.cat[i], cul = viewCulture(v);
     var h = gHero(w, i), gn = g.troops[i], toG = gToGarrisonMax(w, i), toH = gToHeroMax(w, i);
     function half(m) { return Math.max(1, Math.ceil(m / 2)); }
     var note = '';
@@ -1306,7 +1390,7 @@
         '<div class="bt-swap-side">' + face(vis.name, vis.portrait, 'bt-swap-face') +
           '<span class="bt-swap-label">' + esc(vis.name) + '</span><strong>' + h + '</strong></div>' +
         '<span class="bt-swap-arrows" aria-hidden="true">&#8644;</span>' +
-        '<div class="bt-swap-side is-garrison"><span class="bt-swap-face"><img src="' + esc(TOWN_ICON[v.side]) + '" alt=""></span>' +
+        '<div class="bt-swap-side is-garrison"><span class="bt-swap-face"><img src="' + esc(TOWN_ICON[cul]) + '" alt=""></span>' +
           '<span class="bt-swap-label">Garrison</span><strong>' + gn + '</strong></div>' +
       '</div>' +
       '<div class="bt-swap-row"><span class="bt-swap-dir">To garrison <span aria-hidden="true">&rarr;</span></span>' + moves(1, toG) + '</div>' +
@@ -1318,11 +1402,11 @@
     '</div>';
   }
 
-  /** Compact exchange for the opposite tradition. They are never recruited here, only moved. */
+  /** Compact exchange for foreign traditions. They are never recruited here, only moved. */
   function renderForeignExchange(v) {
-    var w = v.world, g = w.g, vis = g.visitor, fcat = g.fcat, rows = '';
+    var w = v.world, g = w.g, vis = g.visitor, fcat = g.fcat, cul = viewCulture(v), rows = '';
     function half(m) { return Math.max(1, Math.ceil(m / 2)); }
-    for (var i = 0; i < SLOTS; i++) {
+    for (var i = 0; i < g.ftotal.length; i++) {
       if (!g.ftotal[i]) continue;
       var c = fcat[i], h = fHero(w, i), gn = g.fgar[i], toG = fToGarrisonMax(w, i), toH = fToHeroMax(w, i);
       var note = '';
@@ -1334,7 +1418,7 @@
           '<span class="bt-chip has-troops is-foreign" aria-hidden="true"><span class="bt-chip-art"><img src="' + esc(unitArt(c)) + '" alt=""></span></span>' +
           '<span class="bt-frow-name">' + esc(c.name) + '<small>Foreign troops</small></span>' +
           '<span class="bt-frow-count" title="' + esc(vis.name) + '">' + face(vis.name, vis.portrait, 'bt-swap-face') + '<strong>' + h + '</strong></span>' +
-          '<span class="bt-frow-count is-garrison" title="Garrison"><span class="bt-swap-face"><img src="' + esc(TOWN_ICON[v.side]) + '" alt=""></span><strong>' + gn + '</strong></span>' +
+          '<span class="bt-frow-count is-garrison" title="Garrison"><span class="bt-swap-face"><img src="' + esc(TOWN_ICON[cul]) + '" alt=""></span><strong>' + gn + '</strong></span>' +
         '</div>' +
         '<div class="bt-frow-moves">' +
           btn('fmove', '&larr; All', { slot: i, n: -Math.max(1, toH), fid: p + 'h-all', cls: 'bt-btn bt-step', disabled: !toH,
@@ -1375,7 +1459,7 @@
       cells += chipCell(v.selected === i ? ' is-selected' : '', 'select', i, 'gchip-' + i, 'Garrison ' + cat[i].name + ', ' + n, unitArt(cat[i]), n);
       k++;
     }
-    for (i = 0; i < SLOTS; i++) {
+    for (i = 0; i < g.fgar.length; i++) {
       n = g.fgar[i];
       if (!n) continue;
       cells += chipCell(' is-foreign' + (v.fsel === i ? ' is-selected' : ''), 'fsel', i, 'fgchip-' + i,
@@ -1386,14 +1470,14 @@
     var hero = gHeroArmy(w), fhero = fHeroArmy(w), foreign = gHasForeign(w);
     var heroChips = '';
     if (vis && foreign) {
-      // Both traditions: only the stacks the visitor leads, up to six, then empty places.
+      // Mixed traditions: only the stacks the visitor leads, up to six, then empty places.
       var hk = 0;
       for (i = 0; i < SLOTS; i++) {
         if (!hero[i]) continue;
         heroChips += chipCell(v.selected === i ? ' is-selected' : '', 'select', i, 'chip-' + i, cat[i].name + ', ' + hero[i], unitArt(cat[i]), hero[i]);
         hk++;
       }
-      for (i = 0; i < SLOTS; i++) {
+      for (i = 0; i < fhero.length; i++) {
         if (!fhero[i]) continue;
         heroChips += chipCell(' is-foreign' + (v.fsel === i ? ' is-selected' : ''), 'fsel', i, 'fchip-' + i,
           fcat[i].name + ', foreign, ' + fhero[i], unitArt(fcat[i]), fhero[i]);
@@ -1424,7 +1508,7 @@
 
   function worldBuildSection(v) {
     var w = v.world, cat = w.cat, i = v.selected, c = cat[i];
-    var bName = BUILDINGS[v.side][i], built = w.next.built[i], isNew = built && !w.base.built[i];
+    var bName = BUILDINGS[viewCulture(v)][i], built = w.next.built[i], isNew = built && !w.base.built[i];
     var grow = weeklyGrowth(cat, i, false), growEx = weeklyGrowth(cat, i, true);
     var why, buildSec;
     if (!built) {
@@ -1501,15 +1585,20 @@
   /* Controller                                                          */
   /* ------------------------------------------------------------------ */
 
-  function normalizeFactions(list) {
+  function normalizeFaction(f, culture) {
+    var def = DEFAULT_FACTIONS[normalizeCulture(culture, 0)] || DEFAULT_FACTIONS[0];
+    f = f || {};
+    return {
+      name: String(f.name || def.name),
+      hero: String(f.hero || def.hero),
+      portrait: String(f.portrait || def.portrait)
+    };
+  }
+  function normalizeFactions(list, cultures) {
     var out = [];
     for (var i = 0; i < 2; i++) {
-      var f = (list && list[i]) || {};
-      out.push({
-        name: String(f.name || DEFAULT_FACTIONS[i].name),
-        hero: String(f.hero || DEFAULT_FACTIONS[i].hero),
-        portrait: String(f.portrait || DEFAULT_FACTIONS[i].portrait)
-      });
+      var cul = cultures ? cultures[i] : i;
+      out.push(normalizeFaction(list && list[i], cul));
     }
     return out;
   }
@@ -1527,7 +1616,11 @@
 
     var mode = options.mode === 'hotseat' ? 'hotseat' : options.mode === 'online' ? 'online' : 'solo';
     var human = options.human === 1 ? 1 : 0;
-    var factions = normalizeFactions(options.factions);
+    var cultures = [
+      normalizeCulture(options.cultures && options.cultures[0], 0),
+      normalizeCulture(options.cultures && options.cultures[1], 1)
+    ];
+    var factions = normalizeFactions(options.factions, cultures);
     var cats = [makeCatalog(units[0]), makeCatalog(units[1])];
     var order = mode === 'hotseat' ? [0, 1] : [human];
     var step = 0;
@@ -1562,6 +1655,7 @@
       var sd = side();
       return {
         mode: mode, step: step, side: sd, aiSide: 1 - human,
+        culture: cultures[sd], aiCulture: cultures[1 - human], cultures: cultures,
         state: states[sd], cat: cats[sd], cats: cats, selected: selected[sd],
         faction: factions[sd], foe: factions[1 - sd], factions: factions, modal: modal
       };
@@ -1579,9 +1673,9 @@
       if (closed) return;
       var ae = doc.activeElement;
       var fid = focusFid || (ae && rootEl.contains(ae) && ae.getAttribute('data-fid'));
-      var sd = side();
-      rootEl.className = 'bt-root bt-side-' + sd + (modal ? ' has-modal' : '');
-      backdrop.style.backgroundImage = 'url("' + TOWN_ART[sd] + '")';
+      var sd = side(), cul = cultures[sd];
+      rootEl.className = 'bt-root bt-side-' + cul + (modal ? ' has-modal' : '');
+      backdrop.style.backgroundImage = 'url("' + TOWN_ART[cul] + '")';
       stage.innerHTML = renderFrame(view());
       var target = null;
       if (modal) {
@@ -1624,7 +1718,7 @@
 
     function act(name, slot, n) {
       var sd = side(), s = states[sd], cat = cats[sd], c = slot != null ? cat[slot] : null;
-      var bName = slot != null ? BUILDINGS[sd][slot] : '';
+      var bName = slot != null ? BUILDINGS[cultures[sd]][slot] : '';
       switch (name) {
         case 'select':
           selected[sd] = slot;
@@ -1762,7 +1856,7 @@
 
   /** One hero, one town visit on the world map. Emits onCommit(nextPlan, hiredIds) or onCancel(). */
   function openWorld(host, options) {
-    var sd = options.human === 1 ? 1 : 0;
+    var sd = isPlayable(options.human) ? options.human : 0;
     var units = options.units;
     if (!units || !units[sd]) throw new Error('BannerTown.open needs options.units for the visiting side');
     var cat = makeCatalog(units[sd]);
@@ -1781,12 +1875,12 @@
       g: gar && {
         slots: gar.slots, base: gar.troops.slice(), troops: gar.troops.slice(), visitor: gar.visitor,
         dest: gar.visitor ? 'hero' : 'garrison',
-        heroStart: gar.visitor ? sum6(gar.visitor.troops) + sum6(gar.visitor.foreign) : 0,
+        heroStart: gar.visitor ? sum6(gar.visitor.troops) + sumN(gar.visitor.foreign) : 0,
         ftotal: gar.ftotal, fbase: gar.foreign.slice(), fgar: gar.foreign.slice(),
-        fcat: makeCatalog(units[1 - sd]), hasForeign: gar.hasForeign
+        fcat: makeForeignCatalog(sd, units, gar.flen), hasForeign: gar.hasForeign
       }
     };
-    var faction = normalizeFactions(options.factions)[sd];
+    var faction = normalizeFaction(options.factions && options.factions[sd], sd);
     var fsel = -1;
     var selected = 0, modal = null, closed = false, hall = !!(options.openHall && commanders.length), missing = {};
     var doc = host.ownerDocument || document;
@@ -1826,7 +1920,7 @@
       var scroll = oldPanel ? oldPanel.scrollTop : 0;
       rootEl.className = 'bt-root bt-world bt-side-' + sd + (w.g ? ' bt-city-mode' : '') + (modal ? ' has-modal' : '');
       backdrop.style.backgroundImage = w.g ? 'url("' + COURT_ART[sd] + '"), url("' + TOWN_ART[sd] + '")' : 'url("' + TOWN_ART[sd] + '")';
-      stage.innerHTML = renderFrame({ mode: 'world', side: sd, world: w, cat: cat, faction: faction, selected: selected,
+      stage.innerHTML = renderFrame({ mode: 'world', side: sd, culture: sd, world: w, cat: cat, faction: faction, selected: selected,
         modal: modal, hall: hall, missing: missing, fsel: fsel });
       var target = null;
       if (modal) target = stage.querySelector('.bt-modal button');
@@ -1948,13 +2042,13 @@
           return render();
         }
         case 'fsel':
-          if (!w.g || slot == null || !w.g.ftotal[slot]) return;
+          if (!w.g || slot == null || slot < 0 || slot >= w.g.ftotal.length || !w.g.ftotal[slot]) return;
           fsel = slot;
           if (hall) hall = false;
           render(w.g.visitor ? 'fsplit-' + slot : null);
           return showForeign(slot);
         case 'fmove': {
-          if (!w.g || !w.g.visitor || slot == null || !n) return;
+          if (!w.g || !w.g.visitor || slot == null || slot < 0 || slot >= w.g.ftotal.length || !n) return;
           var fc = w.g.fcat[slot], fm = fMove(w, slot, n);
           fsel = slot;
           if (!fm) announce(n > 0 ? (fSlotBlock(w, slot) || w.g.visitor.name + ' must keep at least one creature.')
@@ -2024,8 +2118,11 @@
         if (got !== want) announce('Garrison keeps ' + got + ' ' + cat[slot].name + '.');
         return render('split');
       }
-      if (/^bt-fsplit-[0-5]$/.test(t.id || '') && w.g && w.g.visitor) {
-        var fslot = toInt(t.id.slice(-1), 0), fcur = w.g.fgar[fslot];
+      var fm = /^bt-fsplit-(\d+)$/.exec(t.id || '');
+      if (fm && w.g && w.g.visitor) {
+        var fslot = toInt(fm[1], -1);
+        if (fslot < 0 || fslot >= w.g.fgar.length) return;
+        var fcur = w.g.fgar[fslot];
         want = Math.max(0, toInt(t.value, fcur));
         got = fcur + fMove(w, fslot, want - fcur);
         fsel = fslot;

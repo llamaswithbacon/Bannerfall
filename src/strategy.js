@@ -56,22 +56,33 @@
   }
 
   const MAX_STACK = 999;
+  const PLAYABLE = [0, 1, 3, 4];
 
-  function zeros6() {
-    return [0, 0, 0, 0, 0, 0];
+  function zeros(n) {
+    return Array(n).fill(0);
   }
 
-  function sum6(a) {
-    let total = 0;
-    for (let i = 0; i < 6; i++) total += a[i] || 0;
-    return total;
+  function rankFaction(D, primary, rank) {
+    if (D && typeof D.rankFaction === 'function') return D.rankFaction(primary, rank);
+    const idx = PLAYABLE.indexOf(primary);
+    const block = Math.floor(rank / 6);
+    if (idx >= 0 && block >= 0 && block < PLAYABLE.length) {
+      return PLAYABLE[idx ^ block];
+    }
+    return block % 2 === 0 ? primary : (1 - primary);
   }
 
-  function countDistinctCombined(localArr, foreignArr) {
+  function countSlotsNeeded(localArr, foreignArr) {
     let n = 0;
-    for (let i = 0; i < 6; i++) {
-      if ((localArr[i] || 0) > 0) n++;
-      if ((foreignArr[i] || 0) > 0) n++;
+    for (let i = 0; i < localArr.length; i++) {
+      const v = localArr[i] || 0;
+      if (v > 0) n += v > MAX_STACK ? 2 : 1;
+    }
+    if (foreignArr) {
+      for (let i = 0; i < foreignArr.length; i++) {
+        const v = foreignArr[i] || 0;
+        if (v > 0) n += v > MAX_STACK ? 2 : 1;
+      }
     }
     return n;
   }
@@ -96,46 +107,76 @@
     return sum;
   }
 
-  function heroTroopStrength(W, E, h) {
+  function armyStrength(W, E, D, primaryFaction, troops, rankOffset) {
+    if (!Array.isArray(troops) || !W.catalogs) return 0;
+    const off = rankOffset || 0;
+    let sum = 0;
+    for (let i = 0; i < troops.length; i++) {
+      const n = troops[i] || 0;
+      if (n <= 0) continue;
+      const rank = off + i;
+      const fac = rankFaction(D, primaryFaction, rank);
+      const cat = W.catalogs[fac];
+      const slot = rank % 6;
+      if (cat && cat[slot]) sum += n * E.unitMight(cat[slot]);
+    }
+    return sum;
+  }
+
+  function heroTroopStrength(w, W, E, D, h) {
     if (!h || !Array.isArray(h.troops)) return 0;
     let sum = 0;
     for (let i = 0; i < h.troops.length; i++) {
       const n = h.troops[i] || 0;
       if (n <= 0) continue;
-      const u = W.unit ? W.unit(h.side, i) : { faction: i < 6 ? W.faction(h.side) : 1 - W.faction(h.side), slot: i % 6 };
-      const cat = W.catalogs[u.faction];
+      const u = W.unit
+        ? W.unit(h.side, i, w)
+        : { faction: rankFaction(D, W.faction(h.side, w), i), slot: i % 6 };
+      const cat = W.catalogs && W.catalogs[u.faction];
       if (cat && cat[u.slot]) sum += n * E.unitMight(cat[u.slot]);
     }
     return sum;
   }
 
-  function heroPower(W, E, h) {
-    const troopStr = heroTroopStrength(W, E, h);
+  function heroPower(w, W, E, D, h) {
+    const troopStr = heroTroopStrength(w, W, E, D, h);
     if (troopStr <= 0) return 0;
     const manaBonus = Math.min(troopStr * 0.65, Math.max(0, h.mana || 0) * 6);
     return troopStr + manaBonus;
   }
 
-  function shrineGuardPower(W, E, h) {
-    const foeFaction = 1 - W.faction(h.side);
-    const counts = foeFaction === 0 ? [6, 4, 2, 0, 0, 0] : [8, 5, 3, 0, 0, 0];
-    return arrayStrength(E, W.catalogs[foeFaction], counts);
+  function shrineGuardPower(w, W, E, D, h) {
+    const heroFaction = W.faction(h.side, w);
+    const foeFaction = rankFaction(D, heroFaction, 6);
+    const cat = (W.catalogs && W.catalogs[foeFaction]) || (W.catalogs && (W.catalogs[0] || W.catalogs[1]));
+    if (!cat) return 0;
+    let counts;
+    if (foeFaction === 0) counts = [6, 4, 2, 0, 0, 0];
+    else if (foeFaction === 1) counts = [8, 5, 3, 0, 0, 0];
+    else {
+      counts = [
+        Math.max(1, Math.round(((cat[0] && cat[0].count) || 18) / 3)),
+        Math.max(1, Math.round(((cat[1] && cat[1].count) || 14) / 3)),
+        Math.max(1, Math.round(((cat[2] && cat[2].count) || 6) / 3)),
+        0, 0, 0
+      ];
+    }
+    return arrayStrength(E, cat, counts);
   }
 
   function townDefensePower(w, W, E, D, site) {
     let power = 0;
     if (site.guard) power += monsterStrength(E, D, site.guard);
     if (site.owner != null) {
-      const localFaction = W.faction(site.house);
+      const localFaction = W.faction(site.house, w);
       if (site.garrison) {
-        power += arrayStrength(E, W.catalogs[localFaction], site.garrison);
-        if (site.garrison.length > 6) {
-          power += arrayStrength(E, W.catalogs[1 - localFaction], site.garrison.slice(6, 12));
-        }
+        power += armyStrength(W, E, D, localFaction, site.garrison, 0);
       }
-      if (site.foreign) power += arrayStrength(E, W.catalogs[1 - localFaction], site.foreign);
+      if (site.foreign) {
+        power += armyStrength(W, E, D, localFaction, site.foreign, 6);
+      }
       const defender = W.heroAt(w, site.pos);
-      if (defender && defender.side === site.owner) power += heroPower(W, E, defender);
+      if (defender && defender.side === site.owner) power += heroPower(w, W, E, D, defender);
     }
     return power;
   }
@@ -157,13 +198,13 @@
     return w.sites.filter(v => !v.spent && v.kind === 'town');
   }
 
-  function scoreOffer(W, E, offer, preferSpeed, house) {
+  function scoreOffer(w, W, E, D, offer, preferSpeed, house) {
     const cmdr = W.commanders && W.commanders[offer.id];
     const kind = cmdr ? cmdr.kind : 0;
     let retinueMight = 0;
     if (cmdr && Array.isArray(cmdr.troops)) {
       const sideForFaction = cmdr.side != null ? cmdr.side : (house != null ? house : 0);
-      retinueMight = arrayStrength(E, W.catalogs[W.faction(sideForFaction)], cmdr.troops);
+      retinueMight = armyStrength(W, E, D, W.faction(sideForFaction, w), cmdr.troops, 0);
     }
     let score = retinueMight;
     if (preferSpeed && kind === 1) score += 260;
@@ -175,68 +216,89 @@
     return score - offer.cost * 0.05;
   }
 
-  function computeBestSplit(E, localTotal, foreignTotal, slots, catLocal, catOpposite, leaveGuard) {
-    const stacks = [];
-    let totalMight = 0;
-    for (let i = 0; i < 6; i++) {
-      if (localTotal[i] > 0) {
-        const might = localTotal[i] * E.unitMight(catLocal[i]);
-        totalMight += might;
-        stacks.push({ isLocal: true, slot: i, count: localTotal[i], might });
-      }
-      if (foreignTotal[i] > 0) {
-        const might = foreignTotal[i] * E.unitMight(catOpposite[i]);
-        totalMight += might;
-        stacks.push({ isLocal: false, slot: i, count: foreignTotal[i], might });
-      }
-    }
-    if (!stacks.length) return null;
-    stacks.sort((a, b) => b.might - a.might || b.slot - a.slot || (a.isLocal === b.isLocal ? 0 : a.isLocal ? -1 : 1));
-
-    // When a rich, strong hero visits a town late-game, leave one cheap low-tier stack
-    // as a garrison guard so weak raiders/Watch captains cannot flip the town for free.
-    if (leaveGuard && stacks.length >= 4 && totalMight >= 3000) {
-      const guardCandidate = stacks.find(s => s.slot === 0 && s.might <= totalMight * 0.08) ||
-        stacks.find(s => s.slot === 1 && s.might <= totalMight * 0.08);
-      if (guardCandidate) {
-        const gLocal = zeros6();
-        const gForeign = zeros6();
-        let keptOnHero = 0;
-        for (const s of stacks) {
-          if (s === guardCandidate || keptOnHero >= 6) {
-            if (s.isLocal) gLocal[s.slot] = s.count;
-            else gForeign[s.slot] = s.count;
-          } else {
-            keptOnHero++;
-            const spare = Math.max(0, s.count - MAX_STACK);
-            if (s.isLocal) gLocal[s.slot] = spare;
-            else gForeign[s.slot] = spare;
-          }
-        }
-        if (E.validExchange(localTotal, gLocal, foreignTotal, gForeign, { slots, visitor: true })) {
-          return { garrison: gLocal, foreignGarrison: gForeign };
-        }
-      }
-    }
-
-    const garrison = zeros6();
-    const foreignGarrison = zeros6();
-    // Visitor keeps top 6 stacks; remaining stacks stay in town garrison (up to slots).
-    // A hero leads at most MAX_STACK of one type, so any excess stays behind too.
-    for (let k = 0; k < stacks.length; k++) {
-      const s = stacks[k];
-      const left = k < 6 ? Math.max(0, s.count - MAX_STACK) : s.count;
-      if (s.isLocal) garrison[s.slot] = left;
-      else foreignGarrison[s.slot] = left;
-    }
-    if (!E.validExchange(localTotal, garrison, foreignTotal, foreignGarrison, { slots, visitor: true })) {
-      return null;
+  function buildSplit(stacks, foreignLen, heroSet) {
+    const garrison = zeros(6);
+    const foreignGarrison = zeros(foreignLen);
+    for (const s of stacks) {
+      const left = heroSet.has(s) ? Math.max(0, s.count - MAX_STACK) : s.count;
+      if (left > MAX_STACK) return null;
+      if (s.isLocal) garrison[s.idx] = left;
+      else foreignGarrison[s.idx] = left;
     }
     return { garrison, foreignGarrison };
   }
 
-  function arraysEqual6(a, b) {
-    for (let i = 0; i < 6; i++) if ((a[i] || 0) !== (b[i] || 0)) return false;
+  function computeBestSplit(W, E, D, houseFaction, localTotal, foreignTotal, slots, leaveGuard) {
+    const catLocal = W.catalogs && W.catalogs[houseFaction];
+    const foreignLen = foreignTotal.length;
+    const stacks = [];
+    let totalMight = 0;
+    for (let i = 0; i < 6; i++) {
+      const n = localTotal[i] || 0;
+      if (n > 0) {
+        const might = (catLocal && catLocal[i]) ? n * E.unitMight(catLocal[i]) : 0;
+        totalMight += might;
+        stacks.push({ isLocal: true, idx: i, slot: i, count: n, might });
+      }
+    }
+    for (let j = 0; j < foreignLen; j++) {
+      const n = foreignTotal[j] || 0;
+      if (n > 0) {
+        const fac = rankFaction(D, houseFaction, 6 + j);
+        const slot = j % 6;
+        const cat = W.catalogs && W.catalogs[fac];
+        const might = (cat && cat[slot]) ? n * E.unitMight(cat[slot]) : 0;
+        totalMight += might;
+        stacks.push({ isLocal: false, idx: j, slot, count: n, might });
+      }
+    }
+    if (!stacks.length) return null;
+    stacks.sort((a, b) =>
+      b.might - a.might ||
+      b.slot - a.slot ||
+      (a.isLocal === b.isLocal ? 0 : a.isLocal ? -1 : 1) ||
+      a.idx - b.idx
+    );
+
+    // When a rich, strong hero visits a town late-game, leave one cheap low-tier stack
+    // as a garrison guard so weak raiders/Watch captains cannot flip the town for free.
+    if (leaveGuard && stacks.length >= 4 && totalMight >= 3000) {
+      const guardCandidate = stacks.find(s => s.slot === 0 && s.count <= MAX_STACK && s.might <= totalMight * 0.08) ||
+        stacks.find(s => s.slot === 1 && s.count <= MAX_STACK && s.might <= totalMight * 0.08);
+      if (guardCandidate) {
+        const heroSet = new Set();
+        for (const s of stacks) {
+          if (s !== guardCandidate && s.count > MAX_STACK && heroSet.size < 6) heroSet.add(s);
+        }
+        for (const s of stacks) {
+          if (s !== guardCandidate && !heroSet.has(s) && heroSet.size < 6) heroSet.add(s);
+        }
+        const split = buildSplit(stacks, foreignLen, heroSet);
+        if (split && E.validExchange(localTotal, split.garrison, foreignTotal, split.foreignGarrison, { slots, visitor: true })) {
+          return split;
+        }
+      }
+    }
+
+    // Visitor keeps top 6 stacks; remaining stacks stay in town garrison (up to slots).
+    // A hero leads at most MAX_STACK of one type, so any excess stays behind too.
+    const heroSet = new Set();
+    for (const s of stacks) {
+      if (s.count > MAX_STACK && heroSet.size < 6) heroSet.add(s);
+    }
+    for (const s of stacks) {
+      if (!heroSet.has(s) && heroSet.size < 6) heroSet.add(s);
+    }
+    const split = buildSplit(stacks, foreignLen, heroSet);
+    if (!split || !E.validExchange(localTotal, split.garrison, foreignTotal, split.foreignGarrison, { slots, visitor: true })) {
+      return null;
+    }
+    return split;
+  }
+
+  function arraysEqual(a, b) {
+    const len = Math.max(a ? a.length : 0, b ? b.length : 0);
+    for (let i = 0; i < len; i++) if (((a && a[i]) || 0) !== ((b && b[i]) || 0)) return false;
     return true;
   }
 
@@ -248,9 +310,9 @@
     const offers = W.offers(w, side, site.pos);
     if (!vis || !gar) return null;
 
-    const houseFaction = W.faction(site.house);
-    const catLocal = W.catalogs[houseFaction];
-    const catOpposite = W.catalogs[1 - houseFaction];
+    const houseFaction = W.faction(site.house, w);
+    const catLocal = W.catalogs && W.catalogs[houseFaction];
+    if (!catLocal) return null;
     const hasVisitor = Boolean(gar.visitor);
     const slots = gar.slots || E.GARRISON_SLOTS || 4;
 
@@ -259,9 +321,15 @@
       expanded: vis.plan.expanded.slice(),
       troops: vis.plan.troops.slice()
     };
-    const origForeign = gar.foreign ? gar.foreign.slice() : zeros6();
-    const visitorForeign = (gar.visitor && gar.visitor.foreign) ? gar.visitor.foreign : zeros6();
-    const foreignTotal = Array.from({ length: 6 }, (_, i) => (origForeign[i] || 0) + (visitorForeign[i] || 0));
+    const foreignLen = Math.max(
+      gar.foreign ? gar.foreign.length : 0,
+      (gar.visitor && gar.visitor.foreign) ? gar.visitor.foreign.length : 0
+    ) || 6;
+    const origForeign = gar.foreign
+      ? (gar.foreign.length === foreignLen ? gar.foreign.slice() : Array.from({ length: foreignLen }, (_, i) => gar.foreign[i] || 0))
+      : zeros(foreignLen);
+    const visitorForeign = (gar.visitor && gar.visitor.foreign) ? gar.visitor.foreign : zeros(foreignLen);
+    const foreignTotal = Array.from({ length: foreignLen }, (_, i) => (origForeign[i] || 0) + (visitorForeign[i] || 0));
 
     let gold = vis.gold;
     const hires = [];
@@ -271,14 +339,14 @@
     const party = W.party(w, side);
     const myTowns = W.towns(w, side);
     const enemyTowns = allTownSites(w).filter(v => v.owner !== null && v.owner !== side);
-    const maxPower = party.reduce((m, u) => Math.max(m, heroPower(W, E, u)), 0);
+    const maxPower = party.reduce((m, u) => Math.max(m, heroPower(w, W, E, D, u)), 0);
     const hasUnbeatableTown = enemyTowns.some(t => townDefensePower(w, W, E, D, t) > maxPower * 0.95);
     const maxHeroes = effectiveMaxHeroes(prof, myTowns, enemyTowns, gold, hasUnbeatableTown);
     const availableOffers = (offers || []).filter(o => !o.unavailable && o.cost <= gold);
     if (points.length > 0 && availableOffers.length > 0) {
       if (opts.recoveryOnly) {
         const sorted = availableOffers.slice().sort((a, b) =>
-          scoreOffer(W, E, b, !opts.urgentDefense, site.house) - scoreOffer(W, E, a, !opts.urgentDefense, site.house) || a.id - b.id);
+          scoreOffer(w, W, E, D, b, !opts.urgentDefense, site.house) - scoreOffer(w, W, E, D, a, !opts.urgentDefense, site.house) || a.id - b.id);
         hires.push(sorted[0].id);
         hireCost += sorted[0].cost;
         gold -= sorted[0].cost;
@@ -290,7 +358,7 @@
         if (allowDay) {
           const affordable = availableOffers.filter(o => o.cost + reserve <= gold);
           if (affordable.length > 0) {
-            affordable.sort((a, b) => scoreOffer(W, E, b, true, site.house) - scoreOffer(W, E, a, true, site.house) || a.id - b.id);
+            affordable.sort((a, b) => scoreOffer(w, W, E, D, b, true, site.house) - scoreOffer(w, W, E, D, a, true, site.house) || a.id - b.id);
             hires.push(affordable[0].id);
             hireCost += affordable[0].cost;
             gold -= affordable[0].cost;
@@ -347,13 +415,15 @@
 
     // 3. Recruit troops
     const shouldRecruit = !skipSpend && (hasVisitor || opts.allowRemoteRecruit);
-    const visitorMight = opts.visitorHero ? heroTroopStrength(W, E, opts.visitorHero) : 0;
+    const visitorMight = opts.visitorHero ? heroTroopStrength(w, W, E, D, opts.visitorHero) : 0;
     const leaveGuard = Boolean(hasVisitor && !opts.recoveryOnly && !opts.urgentDefense &&
       w.day >= 6 && visitorMight >= 2500 && gold >= 2200 && (w.sight || w.heroes.some(e => e.side !== side)));
     if (shouldRecruit) {
       const maxTypes = hasVisitor ? (6 + slots) : slots;
-      const frontCount = nextPlan.troops[0] + nextPlan.troops[2] + nextPlan.troops[3] +
-        foreignTotal[0] + foreignTotal[2] + foreignTotal[3];
+      let frontCount = (nextPlan.troops[0] || 0) + (nextPlan.troops[2] || 0) + (nextPlan.troops[3] || 0);
+      for (let base = 0; base < foreignTotal.length; base += 6) {
+        frontCount += (foreignTotal[base] || 0) + (foreignTotal[base + 2] || 0) + (foreignTotal[base + 3] || 0);
+      }
       const fav = prof.favoredSlot;
       const alt = fav === 3 ? 4 : 3;
       const recruitOrder = frontCount < 4 ? [0, 2, 3, 1, fav, alt, 5] : [5, fav, alt, 1, 2, 0];
@@ -362,7 +432,7 @@
       // Reserve enough gold for a small tier-1 town guard when rich and already strong
       let guardReserve = 0;
       if (leaveGuard && nextPlan.troops[0] === 0 && nextPlan.built[0] && vis.stock[0] >= 6 &&
-          countDistinctCombined(nextPlan.troops, foreignTotal) < maxTypes) {
+          countSlotsNeeded(nextPlan.troops, foreignTotal) < maxTypes) {
         guardReserve = Math.min(12, vis.stock[0]) * catLocal[0].price;
       }
 
@@ -371,9 +441,9 @@
         seen.add(i);
         if (!nextPlan.built[i] || vis.stock[i] <= 0) continue;
         const isNewType = nextPlan.troops[i] === 0;
-        if (isNewType && countDistinctCombined(nextPlan.troops, foreignTotal) >= maxTypes) continue;
+        if (isNewType && countSlotsNeeded(nextPlan.troops, foreignTotal) >= maxTypes) continue;
         const availGold = i === 0 ? gold : Math.max(0, gold - guardReserve);
-        const maxByCap = 999 - nextPlan.troops[i];
+        const maxByCap = MAX_STACK - nextPlan.troops[i];
         const maxByGold = Math.floor(availGold / catLocal[i].price);
         const buy = Math.min(vis.stock[i], maxByCap, maxByGold);
         if (buy > 0) {
@@ -393,7 +463,7 @@
         return null;
       }
     } else {
-      const split = computeBestSplit(E, nextPlan.troops, foreignTotal, slots, catLocal, catOpposite, leaveGuard);
+      const split = computeBestSplit(W, E, D, houseFaction, nextPlan.troops, foreignTotal, slots, leaveGuard);
       if (!split) return null;
       garrison = split.garrison;
       foreignGarrison = split.foreignGarrison;
@@ -407,8 +477,8 @@
       nextPlan.expanded.some((v, i) => v !== vis.plan.expanded[i]) ||
       nextPlan.troops.some((v, i) => v !== vis.plan.troops[i]);
     const changedGarrison = hasVisitor && (
-      !arraysEqual6(garrison, gar.troops || zeros6()) ||
-      !arraysEqual6(foreignGarrison, origForeign)
+      !arraysEqual(garrison, gar.troops || zeros(6)) ||
+      !arraysEqual(foreignGarrison, origForeign)
     );
     if (hires.length === 0 && !changedPlan && !changedGarrison) return null;
 
@@ -426,7 +496,7 @@
     const defPower = townDefensePower(w, W, E, D, town);
     for (const e of w.heroes) {
       if (e.side === side) continue;
-      if (W.distance(w, town.pos, e.pos) <= 6 && heroPower(W, E, e) * 1.1 >= defPower) {
+      if (W.distance(w, town.pos, e.pos) <= 6 && heroPower(w, W, E, D, e) * 1.1 >= defPower) {
         return e;
       }
     }
@@ -490,7 +560,7 @@
       const invader = isTownThreatened(w, W, E, D, town, side);
       if (!invader) continue;
       if (myTowns.length > 1 &&
-          townDefensePower(w, W, E, D, town) + townReinforcePotential(w, W, E, town, gold) < heroPower(W, E, invader) * 0.45) {
+          townDefensePower(w, W, E, D, town) + townReinforcePotential(w, W, E, D, town, gold) < heroPower(w, W, E, D, invader) * 0.45) {
         continue;
       }
       const cmd = planTownOrder(w, W, E, D, town, prof, {
@@ -504,7 +574,7 @@
 
     // 3. Extra commander hire at a safe owned town with open rally points
     const enemyTowns = allTownSites(w).filter(v => v.owner !== null && v.owner !== side);
-    const maxPower = party.reduce((m, u) => Math.max(m, heroPower(W, E, u)), 0);
+    const maxPower = party.reduce((m, u) => Math.max(m, heroPower(w, W, E, D, u)), 0);
     const hasUnbeatableTown = enemyTowns.some(t => townDefensePower(w, W, E, D, t) > maxPower * 0.95);
     const maxHeroes = effectiveMaxHeroes(prof, myTowns, enemyTowns, gold, hasUnbeatableTown);
     if (party.length < maxHeroes && gold >= 1450) {
@@ -513,8 +583,8 @@
         const ta = isTownThreatened(w, W, E, D, a, side) ? 1 : 0;
         const tb = isTownThreatened(w, W, E, D, b, side) ? 1 : 0;
         if (ta !== tb) return ta - tb;
-        const pa = townReinforcePotential(w, W, E, a, gold);
-        const pb = townReinforcePotential(w, W, E, b, gold);
+        const pa = townReinforcePotential(w, W, E, D, a, gold);
+        const pb = townReinforcePotential(w, W, E, D, b, gold);
         if (Math.abs(pb - pa) > 200) return pb - pa;
         return W.rallyPoints(w, side, b.pos).length - W.rallyPoints(w, side, a.pos).length || a.pos - b.pos;
       });
@@ -549,20 +619,93 @@
     return null;
   }
 
-  function townReinforcePotential(w, W, E, town, gold) {
+  function townReinforcePotential(w, W, E, D, town, gold, hero) {
     const side = w.side;
     const vis = W.visit(w, side, town.pos);
     const gar = W.garrison(w, side, town.pos);
     if (!vis || !gar) return 0;
-    const houseFaction = W.faction(town.house);
-    const catLocal = W.catalogs[houseFaction];
-    const catOpposite = W.catalogs[1 - houseFaction];
-    let might = arrayStrength(E, catLocal, gar.troops) + arrayStrength(E, catOpposite, gar.foreign);
+    const houseFaction = W.faction(town.house, w);
+    const catLocal = W.catalogs && W.catalogs[houseFaction];
+    if (!hero) {
+      let might = armyStrength(W, E, D, houseFaction, gar.troops, 0) +
+        armyStrength(W, E, D, houseFaction, gar.foreign, 6);
+      if (!catLocal) return might;
+      let g = gold;
+      for (let i = 5; i >= 0; i--) {
+        if (!vis.plan.built[i] || vis.stock[i] <= 0 || !catLocal[i]) continue;
+        const buy = Math.min(vis.stock[i], Math.floor(g / catLocal[i].price));
+        if (buy > 0) {
+          might += buy * E.unitMight(catLocal[i]);
+          g -= buy * catLocal[i].price;
+        }
+      }
+      return might;
+    }
+
+    const slots = gar.slots || E.GARRISON_SLOTS || 4;
+    const maxTypes = 6 + slots;
+    const combined = new Map();
+    const heroCounts = new Map();
+    const heroMights = [];
+    if (Array.isArray(hero.troops)) {
+      for (let i = 0; i < hero.troops.length; i++) {
+        const n = hero.troops[i] || 0;
+        if (n <= 0) continue;
+        const u = W.unit
+          ? W.unit(hero.side, i, w)
+          : { faction: rankFaction(D, W.faction(hero.side, w), i), slot: i % 6 };
+        const key = u.faction * 6 + u.slot;
+        heroCounts.set(key, (heroCounts.get(key) || 0) + n);
+        combined.set(key, (combined.get(key) || 0) + n);
+        const cat = W.catalogs && W.catalogs[u.faction];
+        heroMights.push((cat && cat[u.slot]) ? n * E.unitMight(cat[u.slot]) : 0);
+      }
+    }
+    heroMights.sort((a, b) => b - a);
+    const heroMinStackMight = heroMights.length >= 6 ? heroMights[5] : 0;
+
+    let might = 0;
+    const addGarStack = (fac, slot, n) => {
+      if (n <= 0) return;
+      const key = fac * 6 + slot;
+      const prevH = heroCounts.get(key) || 0;
+      combined.set(key, (combined.get(key) || 0) + n);
+      const cat = W.catalogs && W.catalogs[fac];
+      const uMight = (cat && cat[slot]) ? E.unitMight(cat[slot]) : 0;
+      if (prevH > 0) {
+        might += Math.min(n, Math.max(0, MAX_STACK - prevH)) * uMight;
+      } else if (heroMights.length < 6 || n * uMight > heroMinStackMight) {
+        might += n * uMight;
+      }
+    };
+    if (Array.isArray(gar.troops)) {
+      for (let i = 0; i < 6 && i < gar.troops.length; i++) {
+        addGarStack(houseFaction, i, gar.troops[i] || 0);
+      }
+    }
+    if (Array.isArray(gar.foreign)) {
+      for (let j = 0; j < gar.foreign.length; j++) {
+        const n = gar.foreign[j] || 0;
+        if (n > 0) addGarStack(rankFaction(D, houseFaction, 6 + j), j % 6, n);
+      }
+    }
+
+    if (!catLocal) return might;
+    let usedSlots = 0;
+    for (const v of combined.values()) {
+      if (v > 0) usedSlots += v > MAX_STACK ? 2 : 1;
+    }
     let g = gold;
     for (let i = 5; i >= 0; i--) {
-      if (!vis.plan.built[i] || vis.stock[i] <= 0) continue;
-      const buy = Math.min(vis.stock[i], Math.floor(g / catLocal[i].price));
+      if (!vis.plan.built[i] || vis.stock[i] <= 0 || !catLocal[i]) continue;
+      const key = houseFaction * 6 + i;
+      const existing = combined.get(key) || 0;
+      if (existing === 0 && usedSlots >= maxTypes) continue;
+      const cap = Math.max(0, MAX_STACK - existing);
+      const buy = Math.min(vis.stock[i], cap, Math.floor(g / catLocal[i].price));
       if (buy > 0) {
+        if (existing === 0) usedSlots++;
+        combined.set(key, existing + buy);
         might += buy * E.unitMight(catLocal[i]);
         g -= buy * catLocal[i].price;
       }
@@ -630,8 +773,8 @@
       return cmd;
     };
 
-    const myPower = heroPower(W, E, h);
-    const sortedParty = party.slice().sort((a, b) => heroPower(W, E, b) - heroPower(W, E, a) || a.id - b.id);
+    const myPower = heroPower(w, W, E, D, h);
+    const sortedParty = party.slice().sort((a, b) => heroPower(w, W, E, D, b) - heroPower(w, W, E, D, a) || a.id - b.id);
     const isMain = sortedParty[0] && sortedParty[0].id === h.id;
     const enemies = w.heroes.filter(u => u.side !== side);
     const allTowns = allTownSites(w);
@@ -654,13 +797,13 @@
     // Once an unlimited war outlasts the usual horizon, each banner slowly
     // accepts worse odds, so evenly matched rivals cannot wait forever.
     const resolve = Math.max(0.4, 1 - Math.max(0, w.day - prof.limit) / 250);
-    const canBeatHero = e => myPower >= heroPower(W, E, e) * heroMargin * resolve;
+    const canBeatHero = e => myPower >= heroPower(w, W, E, D, e) * heroMargin * resolve;
     const canBeatTown = t => {
       const defP = townDefensePower(w, W, E, D, t);
       return defP === 0 || myPower >= defP * townMargin * resolve;
     };
     const canBeatGuard = site => !site.guard || myPower >= monsterStrength(E, D, site.guard) * prof.guardMargin;
-    const canBeatShrine = () => (h.mana || 0) >= 5 && myPower >= shrineGuardPower(W, E, h) * prof.shrineMargin;
+    const canBeatShrine = () => (h.mana || 0) >= 5 && myPower >= shrineGuardPower(w, W, E, D, h) * prof.shrineMargin;
 
     // Map threatened owned towns
     const threats = [];
@@ -677,7 +820,7 @@
         if (move) return move;
       }
       if (!W.heroAt(w, th.town.pos) && dist(th.town.pos) <= h.moves &&
-          myPower + townDefensePower(w, W, E, D, th.town) >= heroPower(W, E, e) * 0.92) {
+          myPower + townDefensePower(w, W, E, D, th.town) >= heroPower(w, W, E, D, e) * 0.92) {
         const move = go(th.town.pos);
         if (move) return move;
       }
@@ -692,7 +835,7 @@
         if (ea !== eb) return ea - eb;
         return townDefensePower(w, W, E, D, a) - townDefensePower(w, W, E, D, b) || dist(a.pos) - dist(b.pos);
       });
-    const intercept = w.sight && enemies.find(e=>dist(e.pos)<=h.moves && canBeatHero(e) && heroPower(W,E,e)>=350);
+    const intercept = w.sight && enemies.find(e=>dist(e.pos)<=h.moves && canBeatHero(e) && heroPower(w,W,E,D,e)>=350);
     if (intercept) return go(intercept.pos);
     if (nearTowns.length) {
       const move = go(nearTowns[0].pos);
@@ -704,7 +847,7 @@
       .filter(e => dist(e.pos) <= h.moves && canBeatHero(e))
       .filter(e => {
         const eTowns = W.towns(w, e.side).length;
-        const ePower = heroPower(W, E, e);
+        const ePower = heroPower(w, W, E, D, e);
         if (eTowns === 0 || ePower >= 350 || dist(e.pos) <= 2) return true;
         const threateningUndefended = myTowns.some(t => W.distance(w, t.pos, e.pos) <= 5 && townDefensePower(w, W, E, D, t) < ePower);
         if (threateningUndefended) return true;
@@ -757,7 +900,7 @@
       const myD = dist(pos);
       for (const u of otherAllies) {
         if (u.resting) continue;
-        const uPower = heroPower(W, E, u);
+        const uPower = heroPower(w, W, E, D, u);
         if (uPower < reqPower || uPower < myPower * 0.65) continue;
         const ud = W.distance(w, u.pos, pos);
         if (u.moves > 0 && ud <= u.moves && ud < myD) return 0.42;
@@ -782,7 +925,7 @@
       enemies.some(e => dist(e.pos) < Infinity && canBeatHero(e));
     const hasRealWarTarget = enemyTowns.some(t => dist(t.pos) < Infinity && canBeatTown(t)) ||
       enemies.some(e => dist(e.pos) < Infinity && canBeatHero(e) &&
-        (W.towns(w, e.side).length === 0 || heroPower(W, E, e) >= 350 || W.distance(w, h.pos, e.pos) <= h.moves * 2));
+        (W.towns(w, e.side).length === 0 || heroPower(w, W, E, D, e) >= 350 || W.distance(w, h.pos, e.pos) <= h.moves * 2));
 
     // A. Neutral towns (high priority early or when townless; deprioritized for main hero in late-game push)
     for (const t of neutralTowns) {
@@ -822,7 +965,7 @@
       if (d === Infinity) continue;
       const eTowns = W.towns(w, e.side).length;
       const eParty = W.party(w, e.side).length;
-      const ePower = heroPower(W, E, e);
+      const ePower = heroPower(w, W, E, D, e);
       const threatening = myTowns.some(t => W.distance(w, t.pos, e.pos) <= 7);
       const isWeakCaptain = eTowns > 0 && ePower < 350;
       const decisiveLead = myTowns.length >= 2 && (myTowns.length > eTowns || (myTowns.length === eTowns && timeRatio >= 0.45)) && myPower >= ePower * 1.15;
@@ -859,7 +1002,7 @@
         const base = ((gold < 1100 ? 30 : 24) * earlyBias) - deconflictPenalty(v.pos);
         addCandidate(v.pos, base, 0.20, true);
       } else if (v.kind === 'shrine') {
-        if (prof.isEasy && myPower < shrineGuardPower(W, E, h) * 2.3) continue;
+        if (prof.isEasy && myPower < shrineGuardPower(w, W, E, D, h) * 2.3) continue;
         if (!canBeatShrine()) continue;
         const base = (36 * earlyBias) - deconflictPenalty(v.pos);
         addCandidate(v.pos, base, 0.17, true);
@@ -877,7 +1020,7 @@
       if (h.shopDay === w.day && h.shopTown === t.pos) continue;
       const d = dist(t.pos);
       if (d === Infinity) continue;
-      const pot = townReinforcePotential(w, W, E, t, gold);
+      const pot = townReinforcePotential(w, W, E, D, t, gold, h);
       if (pot < 120 && w.day > 1) continue;
       const nearbyPickup = d <= 3 && pot >= Math.max(300, myPower * 0.35);
       const stallReinforce = hasUnbeatableTown && pot >= Math.max(450, myPower * 0.35) &&

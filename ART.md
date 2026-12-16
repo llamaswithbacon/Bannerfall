@@ -8,7 +8,9 @@ Newer sets were generated as HD pixel-art PNG sheets with transparent background
 
 Paint an original high-fantasy skirmish in the spirit of elaborate 16-bit and 32-bit strategy sprite work. Preserve deliberate pixel clusters, crisp silhouettes, readable equipment, dramatic rim light and carefully chosen color ramps at high resolution. Design for small on-screen characters, clear poses and a slightly elevated view. Keep text, logos, player controls, branding and grid lines out of the illustration. Leave breathing room around separate game pieces. No existing franchise art or characters.
 
-Give **Dawnspire** a heraldic sun, brilliant royal blue cloth, pale stone, gilt armor and warm sunlight. Give the **Hollow Court** pointed black stone, bone, deep violet cloth, cold silver and a bright lavender magical glow. The six newer banners follow the same two traditions, each with its own color and crest.
+Give **Dawnspire** a heraldic sun, brilliant royal blue cloth, pale stone, gilt armor and warm sunlight. Give the **Hollow Court** pointed black stone, bone, deep violet cloth, cold silver and a bright lavender magical glow. Each player seat has its own banner color. Heartbough uses golden seeds, leaf roofs, white blossoms and emerald light. The Plague Baron rules Mirekeep with tarnished copper, fly emblems, oxblood banners and acidic green lamps.
+
+The new troop sheets each contain six poses on navy. Isolate them with transparent edges and use the approved poses for movement and attack animations. Hart Lancers and Mire Knights also represent commanders on the map. Each town has two sets of six isolated buildings, a castle icon, a painted backdrop and three commander portraits.
 
 ## Battlefields and scenery
 

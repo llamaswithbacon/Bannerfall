@@ -31,6 +31,19 @@
   // tradition to both flanks, irrespective of its seat on the world map.
   const roster = faction => faction===2 ? D.monsters : D.units[faction];
   const def = u => roster(u.faction ?? u.side)[u.slot];
+  // Army traditions that can be recruited, in the order used to decode ranks.
+  // Faction 2 is always the wild pack and only ever fields six ranks.
+  const TRADITIONS = [0,1,3,4];
+  const hasRoster = f => f === 2 || (TRADITIONS.includes(f) && Array.isArray(D.units[f]) && D.units[f].length === 6);
+  // Rank r belongs to block floor(r / 6). A primary tradition sees the others
+  // in the order given by XOR of its index, so 0 and 1 (and 3 and 4) are partners
+  // and the original twelve-count layout keeps its meaning.
+  function rankFaction(primary, rank) {
+    if (typeof D.rankFaction === 'function') return D.rankFaction(primary, rank);
+    if (primary === 2) return rank < 6 ? 2 : undefined;
+    const i = TRADITIONS.indexOf(primary);
+    return i < 0 ? undefined : TRADITIONS[i ^ Math.floor(rank / 6)];
+  }
   const name = u => def(u).name;
   const count = u => Math.ceil(u.hp / def(u).hp);
   const active = s => s.winner === null ? s.units[s.queue[0]] : null;
@@ -43,26 +56,28 @@
   const protectedByGuard = (s, u, pos = u.pos) =>
     s.units.some(v => v.hp > 0 && def(v).aura && v.id !== u.id &&
       v.side === u.side && distance(pos, v.pos) === 1);
-  const armyCounts = () => D.units.map(a => a.map(d => d.count));
+  const armyCounts = (factions = [0,1]) => factions.map(f => roster(f).map(d => d.count));
   const validCount = n => Number.isInteger(n) && n >= 0 && n <= 999;
   function validArmies(armies) {
     return Array.isArray(armies) && armies.length === 2 && Array.from(armies).every(a =>
       Array.isArray(a) && a.length === 6 && a.some(n => n > 0) &&
       Array.from(a).every(n => Number.isInteger(n) && n >= 0 && n <= 999));
   }
-  // Overworld forces. Each flank sends 6 counts of its primary tradition, or
-  // 12 where indices 6 to 11 hold the opposite tradition for the same roles.
-  // Wild packs only field their own six creatures. A town can hold four
-  // garrison stacks beside a visiting six, so at most ten stacks may live.
+  // Overworld forces. Each flank sends 6 counts of its primary tradition, 12
+  // where indices 6 to 11 hold its partner tradition, or 24 covering all four
+  // traditions in rankFaction order. Wild packs only field their own six
+  // creatures. A town can hold four garrison stacks beside a visiting six, so
+  // at most ten stacks may live.
   const FORCE_LIMIT = 10;
-  const validFaction = f => f === 0 || f === 1 || f === 2;
+  const validFaction = f => Number.isInteger(f) && hasRoster(f);
   function validForces(armies, factions = [0,1]) {
     if (!Array.isArray(armies) || armies.length !== 2) return false;
     if (!Array.isArray(factions) || factions.length !== 2 || !factions.every(validFaction)) return false;
     return armies.every((a, side) => Array.isArray(a) &&
-      (a.length === 6 || (a.length === 12 && factions[side] !== 2)) &&
+      (a.length === 6 || ((a.length === 12 || a.length === 24) && factions[side] !== 2)) &&
       a.every(validCount) && a.some(n => n > 0) &&
-      a.filter(n => n > 0).length <= FORCE_LIMIT);
+      a.filter(n => n > 0).length <= FORCE_LIMIT &&
+      a.every((n, rank) => !n || hasRoster(rankFaction(factions[side], rank))));
   }
   // Mixed stacks use free starting hexes first, then the nearest open
   // ground on their own edge. The right flank uses the mirrored tiles.
@@ -91,7 +106,10 @@
       first: options.first === 1 ? 1 : 0,
       difficulty: ['easy', 'normal', 'hard'].includes(options.difficulty) ? options.difficulty : 'normal',
       seed: (options.seed >>> 0) || 1,
-      armies: mixed || validArmies(options.armies) ? options.armies.map(a => Array.from(a)) : armyCounts(),
+      armies: mixed || validArmies(options.armies) ? options.armies.map(a => Array.from(a))
+        // Defaults follow each flank's tradition. A wild flank keeps the
+        // historical fallback of its seat's tradition counts.
+        : armyCounts(factions.map((f, side) => f === 2 ? side : f)),
       town: Boolean(options.town)
     };
     config.factions = factions;
@@ -107,7 +125,7 @@
       roster(faction).map((d, slot) => unit(side, faction, slot, slot, config.armies[side][slot])));
     for (const [side, army] of config.armies.entries()) {
       for (let rank = 6; rank < army.length; rank++) {
-        if (army[rank] > 0) units.push(unit(side, 1 - factions[side], rank - 6, rank, army[rank]));
+        if (army[rank] > 0) units.push(unit(side, rankFaction(factions[side], rank), rank % 6, rank, army[rank]));
       }
     }
     units.forEach((u, i) => { u.id = i; });
@@ -116,7 +134,7 @@
       version: 1, config, units, round: 0, steps: 0, actions: 0, winner: null, reason: '',
       mana: [D.maxMana, D.maxMana], cast: [false,false], queue: [], history: []
     };
-    beginRound(s);
+    beginRound(s, []);
     return s;
   }
 
@@ -125,15 +143,159 @@
     return live(s).sort((a,b) => def(b).initiative - def(a).initiative ||
       (a.side !== b.side ? (a.side === first ? -1 : 1) : a.id - b.id)).map(u => u.id);
   }
-  function beginRound(s) {
+  // Faction traits by tradition and slot. The roster supplies the role flags
+  // (aura, range, flies, charge, magic, elusive); these add each troop's
+  // own effect. Every number lives in TRAITS so descriptions can quote it.
+  const TRAITS = {
+    regen: 0.06,          // Barkwardens: adjacent allies regain 6% of full health each round
+    thornSlow: 1,         // Thornbows: target loses 1 speed on its next activation
+    pollen: 0.30,         // Sunmoths: after attacking, adjacent allies heal 30% of the damage dealt
+    lancerDrain: 0.25,    // Hart Lancers: heal 25% of the damage their attacks deal
+    druidHeal: 0.50,      // Grove Druids: nearest wounded ally heals 50% of the damage dealt
+    regrow: 0.50,         // Elderwing Owls: once per battle, regrow lost members up to 50% of full health
+    poison: 0.25,         // Blight Wardens: melee attackers take 25% of the Wardens' strike each round
+    poisonRounds: 2,
+    weaken: 0.25,         // Fen Blowpipers: target's next attacks or retaliations deal 25% less
+    weakenHits: 2,
+    gnatDrain: 0.20,      // Bloodgnats: heal 20% of the damage of every strike, retaliations included
+    mireSlow: 2,          // Mire Knights: target loses 2 speed on its next activation
+    disease: 0.10,        // Plague Doctors: target and enemies beside it take 10% of the Doctors' strike each round
+    diseaseRounds: 2,
+    decay: 0.04,          // Deathknells: target loses 4% of full health each round and cannot be healed
+    decayRounds: 2
+  };
+  const ABILITIES = {
+    3: ['regen', 'thorn', 'pollen', 'lancer', 'druid', 'regrow'],
+    4: ['blight', 'blowpipe', 'gnat', 'mire', 'plague', 'knell']
+  };
+  const ability = u => ABILITIES[u.faction ?? u.side]?.[u.slot] || null;
+  const speed = u => Math.max(1, def(u).speed - (u.slow || 0));
+  // Damage over time per round, from a stack's full strike strength.
+  const strength = (u, rate) => Math.max(1, Math.round(count(u) * def(u).damage * rate));
+  const decayTick = u => Math.max(1, Math.round(u.max * TRAITS.decay));
+  const healable = u => u.hp > 0 && !(u.decay > 0) && u.hp < u.max;
+
+  function heal(s, events, source, v, amount, kind) {
+    if (!healable(v)) return 0;
+    const n = Math.min(Math.round(amount), v.max - v.hp);
+    if (n <= 0) return 0;
+    const before = count(v);
+    v.hp += n;
+    const revived = count(v) - before;
+    const verb = { regen: 'regenerate', pollen: 'gain pollen for', drain: 'drain', druid: 'are mended for',
+      regrow: 'regrow' }[kind] || 'heal';
+    remember(s, v.side, `${name(v)} ${verb} ${n} health${revived ? ` (+${revived})` : ''}.`);
+    events.push({ type: 'heal', actor: source.id, target: v.id, kind, amount: n, delta: revived, hp: v.hp });
+    return n;
+  }
+  function afflict(s, events, source, v, kind, value, rounds) {
+    if (!v.hp) return;
+    if (kind === 'slow' || kind === 'weak') v[kind] = Math.max(v[kind] || 0, value);
+    else if (kind === 'decay') v.decay = Math.max(v.decay || 0, rounds);
+    else {
+      v[kind] = Math.max(v[kind] || 0, value);
+      v[kind + 'Rounds'] = Math.max(v[kind + 'Rounds'] || 0, rounds);
+    }
+    const text = { slow: `are slowed by ${value}`, weak: 'are weakened', poison: 'are poisoned',
+      disease: 'are diseased', decay: 'begin to decay' }[kind];
+    remember(s, v.side, `${name(v)} ${text}.`);
+    events.push({ type: 'status', actor: source.id, target: v.id, kind, value: kind === 'decay' ? rounds : value });
+  }
+  function clearStatus(u) {
+    for (const k of ['slow','weak','poison','poisonRounds','disease','diseaseRounds','decay']) if (u[k]) u[k] = 0;
+  }
+  // After an attacker strikes (and any retaliation), apply its trait.
+  function afterAttack(s, events, a, t, dealt, ranged) {
+    const k = ability(a);
+    if (a.hp && dealt) {
+      if (k === 'lancer') heal(s, events, a, a, dealt * TRAITS.lancerDrain, 'drain');
+      if (k === 'pollen') for (const v of live(s)) {
+        if (v.side === a.side && v.id !== a.id && distance(v.pos, a.pos) === 1) heal(s, events, a, v, dealt * TRAITS.pollen, 'pollen');
+      }
+      if (k === 'druid') {
+        const ally = live(s).filter(v => v.side === a.side && v.id !== a.id && healable(v))
+          .sort((p, q) => distance(a.pos, p.pos) - distance(a.pos, q.pos) || p.hp / p.max - q.hp / q.max || p.id - q.id)[0];
+        if (ally) heal(s, events, a, ally, dealt * TRAITS.druidHeal, 'druid');
+      }
+    }
+    if (dealt && t.hp) {
+      if (k === 'thorn') afflict(s, events, a, t, 'slow', TRAITS.thornSlow);
+      if (k === 'mire') afflict(s, events, a, t, 'slow', TRAITS.mireSlow);
+      if (k === 'blowpipe') afflict(s, events, a, t, 'weak', TRAITS.weakenHits);
+      if (k === 'knell') afflict(s, events, a, t, 'decay', 0, TRAITS.decayRounds);
+    }
+    if (dealt && k === 'plague' && a.hp) {
+      const tick = strength(a, TRAITS.disease);
+      for (const v of live(s)) {
+        if (v.side === t.side && (v.id === t.id || distance(v.pos, t.pos) === 1))
+          afflict(s, events, a, v, 'disease', tick, TRAITS.diseaseRounds);
+      }
+    }
+    // Blight Wardens poison any troop that strikes them in melee.
+    if (!ranged && a.hp && t.hp && ability(t) === 'blight')
+      afflict(s, events, t, a, 'poison', strength(t, TRAITS.poison), TRAITS.poisonRounds);
+  }
+  function tick(s, events, u, kind, amount) {
+    amount = Math.min(u.hp, amount);
+    const before = count(u);
+    u.hp -= amount;
+    const kills = before - count(u);
+    remember(s, u.side, `${name(u)} suffer ${amount} from ${kind}${kills ? ` (−${kills})` : ''}.`);
+    events.push({ type: 'affliction', actor: u.id, target: u.id, kind, amount, kills, hp: u.hp });
+    if (!u.hp) { clearStatus(u); u.guard = false; u.fury = 0; u.ward = 0; }
+  }
+  // Lingering effects resolve at the start of each round, before the order of
+  // play: damage first, then regeneration once any decay has run its course.
+  function roundEffects(s, events) {
+    for (const u of s.units) {
+      if (!u.hp) continue;
+      // A stack that dies has every effect cleared by tick().
+      for (const kind of ['poison','disease']) {
+        if (u.hp && u[kind + 'Rounds'] > 0) {
+          tick(s, events, u, kind, u[kind]);
+          if (u.hp && --u[kind + 'Rounds'] === 0) u[kind] = 0;
+        }
+      }
+      if (u.hp && u.decay > 0) {
+        tick(s, events, u, 'decay', decayTick(u));
+        if (u.hp) u.decay--;
+      }
+    }
+    for (const w of live(s)) {
+      if (ability(w) === 'regen') for (const v of live(s)) {
+        if (v.side === w.side && v.id !== w.id && distance(v.pos, w.pos) === 1)
+          heal(s, events, w, v, Math.max(1, v.max * TRAITS.regen), 'regen');
+      }
+      if (ability(w) === 'regrow' && !w.regrown && healable(w) && count(w) < w.max / def(w).hp) {
+        if (heal(s, events, w, w, w.max * TRAITS.regrow, 'regrow')) w.regrown = true;
+      }
+    }
+  }
+  function beginRound(s, events) {
     s.round++;
     s.cast = [false,false];
     for (const u of s.units) {
       u.waited = false;
       u.replies = def(u).counters || 1;
     }
+    if (s.round > 1) {
+      roundEffects(s, events);
+      const left = s.units.some(u => u.side === 0 && u.hp), right = s.units.some(u => u.side === 1 && u.hp);
+      if (!left || !right) return finish(s, left ? 0 : right ? 1 : 2, 'elimination');
+    }
     s.queue = initiative(s);
     active(s).guard = false;
+  }
+  // Text for the UI describing a stack's lingering effects.
+  function status(u) {
+    const out = [];
+    if (u.slow > 0) out.push(`Slowed: −${u.slow} speed next turn`);
+    if (u.weak > 0) out.push(`Weakened: next ${u.weak === 1 ? 'strike deals' : u.weak + ' strikes deal'} ${Math.round(TRAITS.weaken * 100)}% less`);
+    if (u.poisonRounds > 0) out.push(`Poisoned: ${u.poison} damage for ${u.poisonRounds} ${u.poisonRounds === 1 ? 'round' : 'rounds'}`);
+    if (u.diseaseRounds > 0) out.push(`Diseased: ${u.disease} damage for ${u.diseaseRounds} ${u.diseaseRounds === 1 ? 'round' : 'rounds'}`);
+    if (u.decay > 0) out.push(`Decaying: ${decayTick(u)} damage for ${u.decay} ${u.decay === 1 ? 'round' : 'rounds'}, cannot be healed`);
+    if (ability(u) === 'regrow' && u.hp) out.push(u.regrown ? 'Regrowth spent' : 'Regrowth ready');
+    return out.join(' · ');
   }
   function canWait(s) {
     const a = active(s);
@@ -143,7 +305,7 @@
 
   // The paths include the landing tile, never the starting tile. Flying stacks
   // may cross a blocked hex but must still land on unoccupied ground.
-  function paths(s, u, limit = def(u).speed) {
+  function paths(s, u, limit = speed(u)) {
     const blocked = new Set(rocks[s.config.map].keys());
     for (const v of s.units) if (v.hp && v.id !== u.id) blocked.add(v.pos);
     const result = new Map();
@@ -198,6 +360,7 @@
     if (d.charge) amount *= 1 + 0.08 * Math.min(5,steps);
     if (counter) amount *= 0.75;
     if (attacker.fury) amount *= 1.5;
+    if (attacker.weak) amount *= 1 - TRAITS.weaken;
     if (!(d.magic && ranged)) amount *= 1 - def(target).armor / 100;
     if (protectedByGuard(s,target,to)) amount *= 0.85;
     if (target.guard) amount *= 0.60;
@@ -227,7 +390,7 @@
     return live(s).filter(v => {
       if (sp.enemy) return u.side !== v.side;
       if (u.side !== v.side) return false;
-      if (key === 'mend') return v.hp < v.max;
+      if (key === 'mend') return healable(v);
       return !v[key];
     });
   }
@@ -269,7 +432,7 @@
       // Keep any wound on the front surviving guard when the stack splits.
       u.max=n*health;
       u.hp=Math.min(u.max,Math.max(0,u.hp-(record.survivors?.[i]||0)*health));
-      if(!u.hp){u.guard=false;u.fury=0;u.ward=0;}
+      if(!u.hp){u.guard=false;u.fury=0;u.ward=0;clearStatus(u);}
     }
     s.garrison=flank;s.mana[flank]=0;s.commanders[flank]=null;
     s.names[flank]='Town guard';
@@ -304,13 +467,17 @@
         const {side, rank} = expected[i];
         if (!u || typeof u !== 'object' || u.id !== i || u.side !== side || u.slot !== rank % 6) return false;
         if (rank < 6 ? !(u.rank === undefined || u.rank === rank) : u.rank !== rank) return false;
-        const faction = rank < 6 ? factions[side] : 1 - factions[side];
+        const faction = rank < 6 ? factions[side] : rankFaction(factions[side], rank);
         if ((u.faction ?? u.side) !== faction) return false;
         const health = def(u).hp;
         if (!whole(u.max, 0, c.armies[side][rank] * health) || u.max % health) return false;
         if (!whole(u.hp, 0, u.max) || !whole(u.pos) || !tileSet.has(u.pos)) return false;
         if (!flag(u.guard) || !flag(u.waited) || !whole(u.replies, 0, 9) ||
           !whole(u.fury, 0, 9) || !whole(u.ward, 0, 9)) return false;
+        // Faction effects are only stored once they have applied.
+        for (const k of ['slow','weak','poisonRounds','diseaseRounds','decay']) if (u[k] !== undefined && !whole(u[k], 0, 9)) return false;
+        for (const k of ['poison','disease']) if (u[k] !== undefined && !whole(u[k], 0, 99999)) return false;
+        if (u.regrown !== undefined && !flag(u.regrown)) return false;
         if (u.hp > 0) {
           if (rocks[c.map].has(u.pos) || spots.has(u.pos)) return false;
           spots.add(u.pos);
@@ -326,7 +493,7 @@
       for (const k of ['garrison','neutral']) if (s[k] !== undefined && ![0,1].includes(s[k])) return false;
       if (s.withdrawals !== undefined && !(Array.isArray(s.withdrawals) && s.withdrawals.every(r =>
         r && [0,1].includes(r.flank) && [r.reserve, r.survivors].every(a =>
-          Array.isArray(a) && a.length <= 12 && a.every(validCount))))) return false;
+          Array.isArray(a) && a.length <= 24 && a.every(validCount))))) return false;
       if (s.winner === null) {
         if (!s.queue.length || [0,1].some(side => !s.units.some(u => u.side === side && u.hp > 0))) return false;
         choices(s);
@@ -348,8 +515,8 @@
       if (!s.queue.length) {
         if (s.round >= LIMIT) finish(s,2,'draw');
         else {
-          beginRound(s);
-          events.push({ type:'round', round:s.round });
+          events.push({ type:'round', round:s.round + 1 });
+          beginRound(s,events);
         }
       } else active(s).guard = false;
     }
@@ -366,9 +533,19 @@
     const kills = before - count(t);
     if (counter) a.replies--;
     if (a.fury) a.fury--;
+    if (a.weak) a.weak--;
     const verb = counter ? 'retaliate against' : ranged ? 'shoot' : 'strike';
     remember(s, a.side, `${name(a)} ${verb} ${name(t)} for ${amount}${kills ? ` (−${kills})` : ''}.`);
     events.push({ type: 'strike', actor:a.id, target:t.id, amount, kills, ranged, counter, hp:t.hp });
+    if (!t.hp) { clearStatus(t); }
+    // Bloodgnats feed on every strike, retaliations included.
+    if (amount && a.hp && ability(a) === 'gnat') heal(s, events, a, a, amount * TRAITS.gnatDrain, 'drain');
+    return amount;
+  }
+  // A stack's activation is over: a slow only lasts for one activation.
+  function done(s, a) {
+    s.queue.shift();
+    if (a.slow) a.slow = 0;
   }
   function moveTo(s, events, u, to, path) {
     events.push({ type:'move', actor:u.id, from:u.pos, to, path });
@@ -396,11 +573,11 @@
       else t[key] = n;
       const delta = count(t) - before;
       const outcome = key === 'bolt' ? ` for ${n} damage` : key === 'mend' ? ` for ${n} health` : '';
-      remember(s, side, `${s.names?.[side] || D.factions[side].hero} casts ${sp.name} on ${name(t)}${outcome}.`);
+      remember(s, side, `${s.names?.[side] || D.factions[s.config.factions?.[side] ?? side]?.hero || D.factions[side].hero} casts ${sp.name} on ${name(t)}${outcome}.`);
       events.push({ type:'cast', actor:a.id, target:t.id, spell:key, amount:n, delta, hp:t.hp });
       // If a spell removes the only adjacent enemy after moving, finish the move.
       const endMove = s.steps > 0 && !engaged(s,a);
-      if (endMove) s.queue.shift();
+      if (endMove) done(s,a);
       return resolve(s,events,endMove);
     }
 
@@ -413,7 +590,7 @@
       remember(s,side,`${name(a)} wait to act later this round.`);
       events.push({ type:'wait', actor:a.id });
     } else if (cmd.type === 'defend') {
-      s.queue.shift();
+      done(s,a);
       a.guard = true;
       remember(s,side,`${name(a)} defend until their next turn.`);
       events.push({ type:'defend', actor:a.id });
@@ -423,7 +600,7 @@
       moveTo(s,events,a,cmd.to,path);
       remember(s,side,`${name(a)} ${def(a).flies ? 'fly' : 'move'} ${path.length} ${path.length === 1 ? 'hex' : 'hexes'}.`);
       if (engaged(s,a)) return resolve(s,events,false);
-      s.queue.shift();
+      done(s,a);
     } else if (cmd.type === 'attack') {
       const { moves, attacks } = choices(s);
       const spec = attacks.get(cmd.target);
@@ -435,17 +612,18 @@
       }
       const t = s.units[cmd.target];
       const forecast = preview(s,spec);
-      s.queue.shift();
+      done(s,a);
       if (spec.path.length) moveTo(s,events,a,spec.to,spec.path);
-      strike(s,events,a,t,forecast.amount,spec.ranged,false);
-      if (forecast.reply) strike(s,events,t,a,forecast.reply,false,true);
+      const dealt = strike(s,events,a,t,forecast.amount,spec.ranged,false);
+      if (forecast.reply && t.hp) strike(s,events,t,a,Math.min(a.hp,forecast.reply),false,true);
+      afterAttack(s,events,a,t,dealt,spec.ranged);
     } else return null;
     return resolve(s,events);
   }
 
   const api = {
-    COLS, ROWS, LIMIT, tile, col, row, x, mirror, tiles, neighbors, distance, rocks, def, name, count,
-    FORCE_LIMIT, active, live, at, engaged, protectedByGuard, roster, armyCounts, validArmies, validForces, create,
+    COLS, ROWS, LIMIT, TRAITS, TRADITIONS, tile, col, row, x, mirror, tiles, neighbors, distance, rocks, def, name, count,
+    FORCE_LIMIT, rankFaction, validFaction, ability, speed, status, active, live, at, engaged, protectedByGuard, roster, armyCounts, validArmies, validForces, create,
     initiative, canWait, paths, choices, preview, spellTargets, spellAmount, withdraw, validBattleSave, act
   };
   root.BannerRules = api;

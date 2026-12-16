@@ -127,6 +127,8 @@ svg,img{display:block;pointer-events:none;user-select:none;-webkit-user-drag:non
 .current .count{border-color:#ffe798;box-shadow:0 0 0 1px #462d12,0 1px 6px 1px #ffc53266}
 .troop .buffs{position:absolute;z-index:4;left:7%;top:56%;display:flex;gap:2px;transform:translateX(-20%)}
 .buffs img,.buffs .ico{width:clamp(15px,1.23vw,22px);height:clamp(15px,1.23vw,22px);border:1px solid #ccaa69;border-radius:50%;background:#070e1a;padding:1px;color:#ffdb79}
+.buffs .ico-affliction{color:#cefa70;border-color:#9cc847;background:#202908}
+.buffs .ico-weaken{color:#ffaf81;border-color:#eb8552;background:#371606}
 .buffs:empty{display:none}
 .troop.moving .pointer,.troop.moving .ring,.troop.moving .buffs{opacity:0}
 .troop.moving,.troop.striking{z-index:60!important}

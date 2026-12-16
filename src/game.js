@@ -15,11 +15,12 @@
   const prefs={sound:true,music:false,speed:1,grid:true,...storage.read('preferences')};
   const W=root.BannerWorld, M=root.BannerMap;
   const directBattle=location.hash==='#quick';
-  const draft={realm:'vale',localSeats:null,onlineSeats:null,mode:'solo',human:0,map:'sungate',difficulty:'normal',town:false,world:!directBattle,dayLimit:0};
+  const draft={realm:'vale',localSeats:null,onlineSeats:null,mode:'solo',human:0,map:'sungate',difficulty:'normal',town:false,world:!directBattle,dayLimit:0,factions:null};
   let world=directBattle?null:W.create({seed:seed()});
   let s=world?null:R.create({seed:seed()}), spell=null, busy=false, auto=false, timer=null;
   let modal='',townCleanup=null,toastTimer,bannerTimer;
   let packet=null,connected=false,onlineLaunch=false,localBeforeRoom=null,musterKey='';
+  let inviteFaction=null,rematchKey='',rematchFactions=null;
   const onMap=()=>!!world && !world.encounter;
   const config=()=>world?.config||s.config;
   const finished=()=>(onMap()?world:s).winner!==null;
@@ -29,12 +30,54 @@
   const humanSeat=side=>side!=null&&(world?W.isHuman(world,side):config().mode!=='solo'||side===humanSide());
   const isHuman=()=>!finished()&&humanSeat(currentSeat())&&(!playingOnline()||currentSeat()===humanSide());
   const canPlay=()=>isHuman() && !auto && !busy;
-  const battlefieldName=side=>s.names?.[side]||D.factions[side].hero;
-  const troopBanner=side=>s.neutral===side?(s.monster!=null?'Wild guardians':'Shrine wardens'):W.banner(W.battleSeat(s,side))?.name||D.factions[side].name;
+  const playable=()=>Array.isArray(D.playable)?D.playable.filter(f=>D.factions[f]&&Array.isArray(D.units[f])):[0,1];
+  const validFaction=f=>Number.isInteger(f)&&playable().includes(f);
+  const defaultFaction=i=>{const list=playable();return list[i%list.length];};
+  const draftFactions=n=>Array.from({length:n},(_,i)=>validFaction(draft.factions?.[i])?draft.factions[i]:defaultFaction(i));
+  const configFactions=(cfg,n)=>Array.from({length:n},(_,i)=>validFaction(cfg?.factions?.[i])?cfg.factions[i]:(i%2));
+  const commander=(id,w=world)=>id==null?null:typeof W.commander==='function'?W.commander(id,w):W.commanders[id];
+  const sideFaction=(side,state=s)=>state?.config.factions?.[side]??(side%2);
+  function seatBanner(side,cfg,w=world){
+    if(w)return W.banner(side,w);
+    const f=cfg?.factions?.[side],df=validFaction(f)?D.factions[f]:null;
+    if(!cfg?.world)return df||W.banner(side);
+    const n=W.mapFor(cfg.realm).players;
+    try{
+      const b=W.banner(side,{config:cfg,players:{length:n}});
+      if(b&&(n>2||!df||b.name===df.name||W.banner.length>=2))return b;
+    }catch{}
+    return n===2&&df?df:W.banner(side);
+  }
+  function factionOptions(selected,withDefault=false){
+    return (withDefault?`<option value="" ${selected==null?'selected':''}>Seat default</option>`:'')+
+      playable().map(f=>`<option value="${f}" ${selected===f?'selected':''}>${esc(D.factions[f].name)}</option>`).join('');
+  }
+  function factionSelect(attr,seat,selected,label,extra=''){
+    const df=D.factions[selected]||D.factions[0];
+    return `<label class="seat-faction ${extra}" style="--faction-accent:${df.color}">
+      <img class="faction-pip" src="${df.portrait}" alt="">
+      <select class="faction-select" ${attr}="${seat}" aria-label="${esc(label)}">${factionOptions(selected)}</select>
+    </label>`;
+  }
+  function factionTag(f){
+    const df=D.factions[f];
+    if(!df)return '';
+    return `<span class="faction-tag" style="--faction-accent:${df.color}"><img class="faction-pip" src="${df.portrait}" alt=""><span>${esc(df.name)}</span></span>`;
+  }
+  const townArt=(house,fallbackFaction)=>{
+    const f=house!=null&&world?W.faction(house,world):fallbackFaction;
+    const keep=['dawn','dusk',null,'heart','mire'][f]||'dawn';
+    if(house==null||house>=8||f!==house%2)return 'assets/world/'+keep+'.webp';
+    return 'assets/castles/house-'+house+'.webp';
+  };
+  const battlefieldName=side=>s.names?.[side]||(D.factions[sideFaction(side)]||D.factions[side])?.hero||'';
+  const troopBanner=side=>s.neutral===side?(s.monster!=null?'Wild guardians':'Shrine wardens'):
+    world?(W.banner(W.battleSeat(s,side),world)?.name||D.factions[sideFaction(side)]?.name||''):
+    (D.factions[sideFaction(side)]||W.banner(side)).name;
   const fighter=side=>s.neutral===side&&s.monster!=null?
     {name:s.names[side],portrait:'assets/units/'+D.monsters[s.monster].key+'.webp'}:s.neutral===side?{name:'Wardens',portrait:'assets/world/shrine.webp'}:
-    s.garrison===side?{name:'Town guard',portrait:s.townHouse!=null?'assets/castles/house-'+s.townHouse+'.webp':'assets/world/'+(s.config.factions[side]?'dusk':'dawn')+'.webp'}:
-    W.commanders[s.commanders?.[side]]||{name:D.factions[side].hero,portrait:D.factions[side].portrait};
+    s.garrison===side?{name:'Town guard',portrait:townArt(s.townHouse,sideFaction(side))}:
+    commander(s.commanders?.[side],world)||(()=>{const f=D.factions[sideFaction(side)]||D.factions[side];return {name:f.hero,portrait:f.portrait};})();
   function controller(side) {
     if(!humanSeat(side))return 'CPU';
     return config().mode==='hotseat'?'P'+(side+1):side===humanSide()?'You':'P'+(side+1);
@@ -121,7 +164,7 @@
       if(finished())results();else waitForTurn();
       return;
     }
-    draft.world=choice!=='quick';draft.town=false;draft.dayLimit=0;
+    draft.world=choice!=='quick';draft.town=false;draft.dayLimit=0;draft.factions=null;
     if(choice==='private')host();else setup(false);
   });
   function waitForTurn() {
@@ -195,7 +238,7 @@
       const seat=local?(W.isHuman(world,world.side)?world.side:lastViewer??humanSide()):humanSide();
       if(local&&lastViewer!==null&&seat!==lastViewer&&!finished()){
         show('handoff','Day '+world.day,'Player '+(seat+1),
-          '<p class="intro">Pass the device to '+W.banner(seat).name+'.</p><div class="actions">'+btn('close-turn','Ready','primary')+'</div>',{fixed:true,small:true});
+          '<p class="intro">Pass the device to '+W.banner(seat,world).name+'.</p><div class="actions">'+btn('close-turn','Ready','primary')+'</div>',{fixed:true,small:true});
       }
       lastViewer=seat;
       return M.render(world,canPlay(),seat,controller);
@@ -205,7 +248,8 @@
       const info=fighter(i),el=$('hero'+i);
       el.hidden=false;el.dataset.hero=i;
       const seat=W.battleSeat(s,i);
-      el.style.setProperty('--accent',W.banner(seat)?.color||D.factions[i].color);
+      const accent=world?W.banner(seat,world)?.color:D.factions[sideFaction(i)]?.color;
+      el.style.setProperty('--accent',accent||D.factions[sideFaction(i)]?.color||D.factions[i]?.color||'');
       el.innerHTML=A.captain(i,controller(seat),s.mana[i],s.cast[i],s.capacity?.[i],info);
       el.title=s.neutral===i?troopBanner(i)+' · No spells':s.garrison===i?'Town guard · No spells':`${troopBanner(i)} · ${s.mana[i]} mana · ${s.cast[i]?'Spell cast':'Spell ready'}`;
       el.setAttribute('aria-label',info.name+', '+el.title);
@@ -342,8 +386,8 @@
         const steps=paths?.get(t.pos)?.length;
         const caption=visitor?W.leader(visitor).name+' at the gates':ride?steps==null?'Route blocked':steps+' steps':t.builtToday?'Built today':'Ready to build';
         return `<button data-town-pos="${t.pos}" ${ride&&(visitor&&visitor!==hero||steps==null)?'disabled':''}>
-          <img src="assets/castles/house-${t.house}.webp" alt="">
-          <span><b>${esc(t.name)}</b><small>${W.banner(t.house).name} · ${force(t.garrison)} stationed</small>
+          <img src="${townArt(t.house)}" alt="">
+          <span><b>${esc(t.name)}</b><small>${W.banner(t.house,world).name} · ${force(t.garrison)} stationed</small>
           <small>${caption}</small></span>${icon('arrow')}</button>`;
       }).join('')}</div><div class="actions">${btn('close','Back to map')}</div>`);
     for(const el of panel.querySelectorAll('[data-town-pos]'))el.onclick=()=>{
@@ -356,10 +400,11 @@
     if(!onMap()||!canPlay()||!town.hidden)return;
     const side=world.side,t=W.town(world,side,pos);
     if(!t)return;
-    const f=W.faction(t.house);
+    const f=W.faction(t.house,world);
     closePanel(false);clearTimeout(timer);M.reset();
     town.hidden=false;$('game').inert=true;audio.setScene('town');
-    const factions=D.factions.map((item,i)=>i===f?{...W.banner(t.house),name:t.name}:item);
+    const factions=D.factions.slice();
+    factions[f]={...W.banner(t.house,world),name:t.name};
     townCleanup=root.BannerTown.open(town,{
       mode:'world',human:f,units:D.units,factions,
       visit:W.visit(world,side,t.pos),commanders:W.offers(world,side,t.pos),
@@ -474,11 +519,13 @@
     const u=s.units[id];
     if(!u || !u.hp) return;
     const d=R.def(u);
-    const extra=[A.status(u),R.protectedByGuard(s,u)&&'Shield wall',d.range && R.engaged(s,u)&&'Pinned'].filter(Boolean).join(' · ');
+    const artStatus=A.status(u);
+    const ruleStatus=typeof R.status==='function'?R.status(u):'';
+    const extra=[artStatus,ruleStatus&&!artStatus.includes(ruleStatus)&&ruleStatus,R.protectedByGuard(s,u)&&'Shield wall',d.range && R.engaged(s,u)&&'Pinned'].filter(Boolean).join(' · ');
     show('inspect',troopBanner(u.side)+' &nbsp;·&nbsp; '+d.role,d.name,`
       <div class="inspect-art side${u.side}"><img src="assets/sprites/${d.key}.webp" alt="${d.name}"><span class="stack-n">×${R.count(u)}</span></div>
       <div class="inspect-health">${health(u)}</div>
-      <div class="inspect-grid">${[['Health each',d.hp],['Damage each',d.damage],['Armor',d.armor+'%'],['Movement',d.speed],['Initiative',d.initiative],['Counters left',u.replies]].map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div>
+      <div class="inspect-grid">${[['Health each',d.hp],['Damage each',d.damage],['Armor',d.armor+'%'],['Movement',R.speed(u)],['Initiative',d.initiative],['Counters left',u.replies]].map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div>
       <p class="trait"><b>${d.trait}</b> ${d.description}</p>
       ${extra?`<p class="emphasis">${extra}</p>`:''}
       <div class="actions">${btn('close','Return to battle','primary')}</div>`,{small:true});
@@ -507,7 +554,7 @@
     if(onMap()||!world||!canPlay())return;
     const plan=W.retreatPlan(world,s);
     if(!plan)return toast('Only a commander with surviving troops can retreat.');
-    const {survivors,troops,id,side,cost,reserve}=plan, captain=W.commanders[id];
+    const {survivors,troops,id,side,cost,reserve}=plan, captain=commander(id,world);
     const atRisk=world.encounter.fortified && world.encounter.attack!==plan.flank;
     const consequence=force(reserve)?'Your town guard stays to defend the gates.':atRisk?
       'The enemy will take this town.':
@@ -520,9 +567,13 @@
       <p class="intro">${consequence} <b>${offer}</b></p>
       <div class="returning-army">
         <div class="returning-label"><span>Troops</span><span>Now</span><span></span><span>Return</span></div>
-        ${survivors.map((n,i)=>n?`<div class="returning-stack">
-          <span>${portrait(W.unit(side,i))}${R.def(W.unit(side,i)).name}</span><b>${n}</b>${icon('arrow')}<b>${troops[i]}</b>
-        </div>`:'').join('')}
+        ${survivors.map((n,i)=>{
+          if(!n)return '';
+          const u=W.unit(side,i,world);
+          return `<div class="returning-stack">
+            <span>${portrait(u)}${R.def(u).name}</span><b>${n}</b>${icon('arrow')}<b>${troops[i]}</b>
+          </div>`;
+        }).join('')}
       </div>
       <p class="note">Desertion costs 25% of each surviving stack. Troops returning are rounded to the nearest whole unit. Mana and relics stay with your commander.</p>
       <div class="actions">${btn('close','Keep fighting','primary')}${btn('withdraw','Retreat','danger')}</div>`,{small:true});
@@ -566,6 +617,8 @@
     if(draft.human>=map.players)draft.human%=2;
     const many=map.players>2;
     const humans=rosterSeats(map),n=humans.length;
+    const factions=draftFactions(map.players);
+    const previewCfg={world:adventure,realm:map.id,factions};
     const noSide=!many&&draft.mode==='hotseat'&&!online;
     const label=online&&(!many||n>1)?'Create invite':adventure?'Start adventure':draft.town?'Enter town':'Start battle';
     const maps=adventure?`<div class="realm-picker">
@@ -580,25 +633,36 @@
       <h3>Human players</h3>
       <select id="human-count" aria-label="Human players">${Array.from({length:map.players},(_,i)=>`<option value="${i+1}" ${n===i+1?'selected':''}>${i+1} human${i?'s':''}${i+1<map.players?' · '+(map.players-i-1)+' CPU':' · All human'}</option>`).join('')}</select>
       </div>
-      <div class="seat-grid">
+      <div class="seat-grid${map.players>4?' many-seats':''}">
         ${map.homes.map((_,i)=>{
-          const f=W.banner(i),chosen=draft.human===i,person=humans.includes(i);
-          return `<div class="seat-choice side${i} ${chosen?'mine':''}">
-            <button class="leader-choice" data-choice="human" data-value="${i}" aria-label="Play as ${f.name}" aria-pressed="${chosen}" title="Play as ${f.hero}">
-              <img src="${f.portrait}" alt=""><span><b>${f.name}</b><small>${f.hero}</small></span>
-            </button>
-            <button class="seat-toggle" data-seat="${i}" ${chosen?'disabled':''} aria-label="${f.name} human player" aria-pressed="${person}" title="${chosen?'Your banner':'Switch between human and computer'}">${chosen?'You':person?online?'Guest':'P'+(i+1):'CPU'}</button>
+          const f=seatBanner(i,previewCfg,null),chosen=draft.human===i,person=humans.includes(i);
+          return `<div class="seat-choice side${i} ${chosen?'mine':''}"${f.color?` style="--accent:${f.color}"`:''}>
+            <div class="seat-main">
+              <button class="leader-choice" data-choice="human" data-value="${i}" aria-label="Play as ${esc(f.name)}" aria-pressed="${chosen}" title="Play as ${esc(f.hero)}">
+                <img src="${f.portrait}" alt=""><span><b>${esc(f.name)}</b><small>${esc(f.hero)}</small></span>
+              </button>
+              <button class="seat-toggle" data-seat="${i}" ${chosen?'disabled':''} aria-label="${esc(f.name)} human player" aria-pressed="${person}" title="${chosen?'Your banner':'Switch between human and computer'}">${chosen?'You':person?online?'Guest':'P'+(i+1):'CPU'}</button>
+            </div>
+            ${factionSelect('data-faction-seat',i,factions[i],f.name+' faction')}
           </div>`;
         }).join('')}
       </div>
-      <p class="setup-note">Choose your portrait. Switch other banners between ${online?'guests':'local players'} and the computer.</p>`:
-      `${online?'<p class="intro">Choose your banner. Your guest commands the other army.</p>':
+      <p class="setup-note">Choose a portrait to play that seat. Pick each army’s faction below its portrait. Switch other banners between ${online?'guests':'local players'} and the computer.</p>`:
+      `${online?'<p class="intro">Choose your seat and faction. Your guest commands the other army.</p>':
         `<div class="setting"><h3>Opponent</h3>${segments('mode',[['solo','Computer'],['hotseat','Local player']])}</div>`}
-        <div class="factions ${noSide?'no-choice':''}">${D.factions.map((f,i)=>`
-          <button class="side${i}" data-choice="human" data-value="${i}" aria-pressed="${!noSide&&draft.human===i}" ${noSide?'disabled':''}>
-            <img src="${f.portrait}" alt=""><span><b>${f.name}</b><small>${f.hero} · ${noSide?'P'+(i+1):draft.human===i?'You':online?'Guest':'CPU'}</small></span>
-            ${!noSide&&draft.human===i?icon('check'):''}
-          </button>`).join('')}</div>`;
+        <div class="factions ${noSide?'no-choice':''}">${[0,1].map(i=>{
+          const fid=factions[i],f=D.factions[fid]||D.factions[0],chosen=!noSide&&draft.human===i;
+          const role=noSide?'P'+(i+1):draft.human===i?'You':online?'Guest':'CPU';
+          return `<div class="duel-seat side${i}${chosen?' mine':''}" style="--accent:${f.color}">
+            <button class="duel-pick" data-choice="human" data-value="${i}" aria-pressed="${chosen}" ${noSide?'disabled':''}>
+              <img src="${f.portrait}" alt=""><span><b>${esc(f.name)}</b><small>${esc(f.hero)} · ${role}</small></span>
+              ${chosen?icon('check'):''}
+            </button>
+            <div class="seat-faction duel-faction" style="--faction-accent:${f.color}">
+              <select class="faction-select" data-faction-seat="${i}" aria-label="${role==='You'?'Your':role} faction">${factionOptions(fid)}</select>
+            </div>
+          </div>`;
+        }).join('')}</div>`;
     show('setup','Bannerfall',online?'Private match':'New game',`
       <div class="setup-form ${adventure?'with-realms':''}">
         <div class="setting play-type"><h3>Game</h3>${segments('world',[[true,'Overworld'],[false,'Quick battle']])}</div>
@@ -630,13 +694,16 @@
   function openTown(cfg,online=false) {
     closePanel(false);clearTimeout(timer);F.clear();
     town.hidden=false;$('game').inert=true;audio.setScene('town');
+    const cultures=configFactions(cfg,2);
+    const factions=cultures.map(f=>D.factions[f]);
+    const units=cultures.map(f=>D.units[f]);
     townCleanup=root.BannerTown.open(town,{
-      mode:online?'online':cfg.mode,human:cfg.human,factions:D.factions,units:D.units,
+      mode:online?'online':cfg.mode,human:cfg.human,factions,units,cultures,
       onStart(armies){
         resetTown();
         if(online){
           room.send('recruit',{army:armies[cfg.human]}).catch(e=>{musterKey='';connectionError(e.message);});
-        } else start({...cfg,armies});
+        } else start({...cfg,factions:cultures,armies});
       },
       onCancel(){
         resetTown();
@@ -651,7 +718,8 @@
     const humans=many?rosterSeats(map):onlineLaunch||draft.mode==='hotseat'?[0,1]:[draft.human];
     const mode=humans.length>1?'hotseat':'solo';
     const dayLimit=dayLimits().includes(draft.dayLimit)?draft.dayLimit:0;
-    const cfg={...draft,mode,humans,town:!draft.world&&draft.town,first:!many&&mode==='hotseat'?0:draft.human};
+    const factions=draftFactions(map.players);
+    const cfg={...draft,mode,humans,factions,town:!draft.world&&draft.town,first:!many&&mode==='hotseat'?0:draft.human};
     if(cfg.world)cfg.dayLimit=dayLimit;
     else delete cfg.dayLimit;
     if(onlineLaunch) {
@@ -679,7 +747,7 @@
     const final=!world||world.winner!==null;
     const result=world&&final?world:s;
     const winner=result.winner,draw=result.reason==='draw',local=config().mode==='hotseat';
-    const name=draw?'':final?W.banner(winner).name:battlefieldName(winner);
+    const name=draw?'':final?(world?W.banner(winner,world).name:(D.factions[sideFaction(winner)]||W.banner(winner)).name):battlefieldName(winner);
     const seat=final?winner:W.battleSeat(s,winner);
     const spectator=!final&&!s.seats?.includes(humanSide());
     const departure=!final&&!map&&s.reason==='retreat'?s.withdrawals.at(-1):null;
@@ -687,7 +755,7 @@
     const shrine=world?.encounter?.kind==='shrine',attacker=world?.encounter?.attack;
     let reason=draw?'The armies fought to a standstill.':name+' holds the field.';
     if(departure){
-      const officer=W.commanders[departure.id];
+      const officer=commander(departure.id,world);
       reason=`${officer.name} escaped with ${force(departure.troops)} troops after desertion. Rehire in the Command hall for ${money(officer.cost)}.`;
       if(world.players[departure.side].defeated)reason=officer.name+' withdrew without a town to return to. The banner has fallen.';
       if(!world.players[departure.side].defeated&&!W.towns(world,departure.side).length)reason+=' Claim a town first.';
@@ -708,25 +776,56 @@
         battlefieldName(attacker)+' took '+W.siteAt(world,world.encounter.pos).name+'.':
         battlefieldName(1-winner)+' fell in battle.';
     }
-    const art=draw?'':departure?W.commanders[departure.id].portrait:final&&world?(W.active(world,winner)?W.leader(W.active(world,winner)).portrait:W.banner(winner).portrait):fighter(winner).portrait;
+    const art=draw?'':departure?commander(departure.id,world).portrait:final&&world?(W.active(world,winner)?W.leader(W.active(world,winner)).portrait:W.banner(winner,world).portrait):fighter(winner).portrait;
     const label=map?`${W.board(world).name} &nbsp; · &nbsp; Day ${world.day}`:`${D.maps[s.config.map].name} &nbsp; · &nbsp; Round ${s.round}`;
     const voted=online && packet.agreed?.[packet.you];
+    let rematchHtml='';
+    if(final){
+      const n=world?.players.length||2;
+      const cfg=online?packet.config:config();
+      if(!online){
+        const key=(world?'w':'b')+'-'+cfg.seed+'-'+result.actions;
+        if(rematchKey!==key||rematchFactions?.length!==n){
+          rematchKey=key;rematchFactions=configFactions(cfg,n);
+        }
+      }
+      const nextFactions=online?configFactions(cfg,n):rematchFactions;
+      const host=online&&room.isHost();
+      rematchHtml=`<div class="rematch-factions">
+        <p class="rematch-heading">Rematch factions</p>
+        <div class="rematch-grid${n>4?' many-seats':''}">${nextFactions.map((fid,i)=>{
+          const who=controller(i);
+          const seatTitle=n>2?(seatBanner(i,cfg,world).name+' · '+who):who;
+          const editable=!online||i===packet.you||(host&&!cfg.humans.includes(i));
+          return `<div class="rematch-seat side${i}">
+            <span class="rematch-label">${esc(seatTitle)}</span>
+            ${editable?factionSelect(online?'data-lobby-faction':'data-rematch-faction',i,fid,seatTitle+' faction'):factionTag(fid)}
+          </div>`;
+        }).join('')}</div>
+      </div>`;
+    }
     show('results',label,title,`
       ${draw?'':`<img class="captain-art" src="${art}" alt="">`}
       <p class="intro">${reason}</p>
       ${map?'':root.BannerCasualties.render(s)}
+      ${rematchHtml}
       ${online&&packet.agreed?.some((ready,i)=>ready&&i!==packet.you)?'<p class="emphasis">Rematch votes · '+packet.agreed.filter(Boolean).length+' / '+packet.config.humans.length+'</p>':''}
-      <div class="actions">${btn('log',map?'Adventure log':'Battle log')}${final?btn(online?'leave':'setup',online?'Leave':'New game')+btn('rematch',voted?'Waiting…':'Rematch','primary',voted):btn('return-map','Return to map','primary')}</div>`);
+      <div class="actions">${btn('log',map?'Adventure log':'Battle log')}${final?btn(online?'leave':'setup',online?'Leave':'New game')+btn('rematch',voted?'Waiting…':'Rematch','primary',voted):btn('return-map','Return to map','primary')}</div>`,{wide:final&&(world?.players.length||2)>4});
   }
 
-  function rosterGrid(rows,actionable=false){
-    return `<div class="banner-grid">${rows.map(({side,status,sub,action,disabled=false})=>{
-      const b=W.banner(side);
+  function rosterGrid(rows,opts={}){
+    const actionable=typeof opts==='boolean'?opts:!!opts.actionable;
+    const cfg=opts?.cfg||null,w=opts?.w||null;
+    return `<div class="banner-grid">${rows.map(({side,status,sub,action,control,disabled=false})=>{
+      const b=seatBanner(side,cfg,w);
       const tag=actionable?'button':'div';
-      return `<${tag} class="banner-row side${side}" ${actionable?'data-focus-seat="'+side+'"':''} ${disabled?'disabled':''}>
-        <img src="${b.portrait}" alt="">
-        <span><b>${side+1} · ${b.name}</b><small>${sub}</small></span>
-        <strong>${status}</strong>${action||''}</${tag}>`;
+      const style=b.color?` style="--accent:${b.color}"`:'';
+      return `<${tag} class="banner-row side${side}${control?' has-control':''}"${style} ${actionable?'data-focus-seat="'+side+'"':''} ${disabled?'disabled':''}>
+        <div class="banner-main">
+          <img src="${b.portrait}" alt="">
+          <span><b>${side+1} · ${esc(b.name)}</b><small>${sub}</small></span>
+          <strong>${status}</strong>${action||''}
+        </div>${!actionable&&control?`<div class="banner-control">${control}</div>`:''}</${tag}>`;
     }).join('')}</div>`;
   }
   function scouted(side){
@@ -737,15 +836,17 @@
     const map=W.board(world);
     const rows=world.players.map((p,side)=>{
       const count=W.party(world,side).length,own=side===M.viewer();
+      const fac=D.factions[W.faction(side,world)]?.name;
+      const detail=p.defeated?'Eliminated':!own?(scouted(side)!=null?'In sight':'Out of sight'):count+' commander'+(count===1?'':'s')+' · '+W.towns(world,side).length+' towns';
       return {side,status:p.defeated?'Fallen':world.side===side?'Turn':controller(side),
-        sub:p.defeated?'Eliminated':!own?(scouted(side)!=null?'In sight':'Out of sight'):count+' commander'+(count===1?'':'s')+' · '+W.towns(world,side).length+' towns',
+        sub:fac?`${esc(fac)} · ${detail}`:detail,
         disabled:p.defeated||scouted(side)==null};
     });
     const cap=W.limit(world);
     const kicker=Number.isFinite(cap)?`Day ${world.day} of ${cap}`:`Day ${world.day} · Unlimited`;
     show('standings',kicker,map.name,`
       <p class="intro">Select a banner to find a town or commander in sight. ${Number.isFinite(cap)?`The last banner standing within ${cap} days wins.`:'The last banner standing wins.'}</p>
-      ${rosterGrid(rows,true)}
+      ${rosterGrid(rows,{actionable:true,cfg:world.config,w:world})}
       <div class="actions">${btn('close','Return to map','primary')}</div>`,{wide:true});
   }
   function host() {
@@ -773,8 +874,13 @@
   }
   function openInvitation(code){
     if(!root.BannerDirect.decode(code)){host();$('code-warning').textContent='This link looks incomplete. Ask the host for a fresh link.';return;}
+    const arts=playable().map(f=>D.factions[f]).filter(Boolean);
+    const mid=Math.ceil(arts.length/2);
+    const artHtml=arts.slice(0,mid).map(f=>`<img class="captain-art" alt="${esc(f.name)}" src="${f.portrait}">`).join('')
+      +icon('sword')
+      +arts.slice(mid).map(f=>`<img class="captain-art" alt="${esc(f.name)}" src="${f.portrait}">`).join('');
     show('invitation','Bannerfall','A private challenge',`
-      <div class="invite-art">${D.factions.map(f=>`<img class="captain-art" alt="${f.name}" src="${f.portrait}">`).join(icon('sword'))}</div>
+      <div class="invite-art${arts.length>2?' four-up':''}">${artHtml}</div>
       <p class="intro">A friend has invited you to a private match. Keep this tab open while you play.</p>
       <p class="note">Joining connects your browser to the host via PeerJS. Your opponent may see your network address.</p>
       <div class="actions">${btn('close','Play solo')}<button class="btn primary" id="accept-invite">Join match</button></div>`,{small:true});
@@ -816,29 +922,44 @@
     const {config,phase,you}=packet;
     const code=room.isDirect();
     const type=code?'code':'link';
-    const faction=W.banner(you);
     const large=packet.seats?.length>2;
+    const seatTotal=packet.seats?.length||2;
+    const factions=configFactions(config,seatTotal);
+    const faction=seatBanner(you,config,packet.world);
+    const canPickInvite=packet.waiting!==false;
     const desc=`<p class="menu-sub">${config.world?W.mapFor(config.realm).name:D.maps[config.map].name} · ${config.world?(large?packet.seats.length+' banners':'Overworld')+' · '+limitLabel(matchLimit(packet.world,config)):config.town?'Town armies':'Ready-made armies'}</p>`;
     if(large){
       const name={cpu:'CPU',open:'Open',connected:'Online',away:'Away'};
       const waiting=phase==='waiting',owner=room.isHost();
       const table=rosterGrid(packet.seats.map((state,side)=>{
         const replace=owner&&!waiting&&state==='away'&&side!==you;
+        const canEdit=waiting&&(side===you||(owner&&(state==='open'||state==='cpu')));
+        const b=seatBanner(side,config,packet.world);
         return {side,status:side===you&&phase!=='invite'?'You':name[state],
-          sub:packet.host===side?'Host':W.banner(side).hero,
+          sub:packet.host===side?'Host':esc(b.hero),
+          control:canEdit?factionSelect('data-lobby-faction',side,factions[side],b.name+' faction'):factionTag(factions[side]),
           action:replace?`<div class="seat-rescue">${packet.url?'':`<button data-do="reinvite" data-replace="${side}">Invite</button>`}<button data-do="computer" data-replace="${side}">CPU</button></div>`:''};
-      }));
+      }),{cfg:config,w:packet.world});
       if(phase==='invite'){
         const available=packet.seats.map((v,i)=>v==='open'?i:null).filter(i=>i!==null);
-        show('invite','You are invited','Choose a banner',`${desc}
-          <div class="seat-grid">${available.map(i=>`<button class="seat-choice join-seat side${i}" data-do="join" data-join="${i}">
-            <img src="${W.banner(i).portrait}" alt=""><span><b>${W.banner(i).name}</b><small>${W.banner(i).hero}</small></span>${icon('arrow')}</button>`).join('')}</div>
+        const pickBar=canPickInvite?`<div class="invite-faction-bar">
+          <label for="invite-faction">Your faction</label>
+          <select id="invite-faction" class="faction-select" data-invite-faction="1">${factionOptions(inviteFaction,true)}</select>
+        </div>`:'';
+        show('invite','You are invited','Choose a banner',`${desc}${pickBar}
+          <div class="seat-grid">${available.map(i=>{
+            const fId=canPickInvite&&validFaction(inviteFaction)?inviteFaction:factions[i];
+            const preview={...config,factions:factions.map((v,idx)=>idx===i?fId:v)};
+            const b=seatBanner(i,preview,null),df=D.factions[fId];
+            return `<button class="seat-choice join-seat side${i}"${b.color?` style="--accent:${b.color}"`:''} data-do="join" data-join="${i}">
+              <img src="${b.portrait}" alt=""><span><b>${esc(b.name)}</b><small>${esc(b.hero)}${df?' · '+esc(df.name):''}</small></span>${icon('arrow')}</button>`;
+          }).join('')}</div>
           <p class="note">Your seat stays with this browser. Simultaneous arrivals take the next available banner.</p>
           <div class="actions">${btn('offline','Cancel')}</div>`,{fixed:true});
       }else if(waiting){
         const free=packet.seats.filter(v=>v==='open').length;
         show('waiting','Private match',owner?'Invite players':'Waiting for players',`${desc}${table}
-          <p class="intro">${owner?'Share the same link with your guests.':'You command '+faction.name+'.'} The match begins when all ${config.humans.length} human seats are filled.</p>
+          <p class="intro">${owner?'Share the same link with your guests.':'You command '+esc(faction.name)+'.'} The match begins when all ${config.humans.length} human seats are filled.</p>
           ${owner?inviteControls(packet.url)+`<div class="actions">${btn('start-early',`Start now · Fill ${free} seat${free>1?'s':''} with CPU`)}</div>`:
             `<div class="actions">${btn('leave','Leave lobby')}</div>`}`,{fixed:true,wide:true});
       }else{
@@ -848,14 +969,33 @@
       }
       return;
     }
+    const rival=seatBanner(1-you,config,packet.world);
     if(phase==='invite') {
+      const chosenId=canPickInvite&&validFaction(inviteFaction)?inviteFaction:factions[you];
+      const chosen=D.factions[chosenId]||faction;
+      const pills=canPickInvite?`<div class="faction-pills" role="group" aria-label="Choose your faction">${playable().map(f=>{
+        const df=D.factions[f];
+        return `<button class="faction-pill" style="--accent:${df.color}" data-pick-invite-faction="${f}" aria-pressed="${f===chosenId}">
+          <img src="${df.portrait}" alt=""><span><b>${esc(df.name)}</b><small>${esc(df.hero)}</small></span>
+        </button>`;
+      }).join('')}</div>`:'';
       show('invite','You are invited','Join private match',`${desc}
-        <img class="captain-art" src="${faction.portrait}" alt="">
-        <p class="intro">Command ${faction.name} as ${faction.hero}.</p>
+        <img class="captain-art" src="${chosen.portrait}" alt="">
+        <p class="intro">Command ${esc(chosen.name)} as ${esc(chosen.hero)}.</p>
+        <p class="note">Host commands ${esc(rival.name)} (${esc(rival.hero)}).</p>
+        ${pills}
         <p class="note">This invitation reserves one seat. Use the same ${type} in this browser to reconnect.</p>
         <div class="actions">${btn('offline','Back')}${btn('join','Join match','primary')}</div>`,{fixed:true,small:true});
     } else if(phase==='waiting') {
+      const lobbyPick=`<div class="lobby-factions">${[you,1-you].map(side=>{
+        const role=side===you?'Your faction':'Guest default';
+        return `<div class="rematch-seat side${side}">
+          <span class="rematch-label">${role}</span>
+          ${factionSelect('data-lobby-faction',side,factions[side],role)}
+        </div>`;
+      }).join('')}</div>`;
       show('waiting','Private match','Invite a player',`${desc}
+        ${lobbyPick}
         <p class="intro">Share this one-use link with your opponent. The match starts when they join.</p>
         ${inviteControls(packet.url)}`,{fixed:true});
     } else if(phase==='recruiting') {
@@ -865,11 +1005,11 @@
         return;
       }
       show('recruiting','Private match','Army ready',`${desc}
-        <p class="intro">Your army is sealed. Waiting for ${D.factions[1-you].hero} to finish recruiting.</p>
+        <p class="intro">Your army is sealed. Waiting for ${esc(rival.hero)} to finish recruiting.</p>
         <div class="actions">${btn('confirm-leave','Leave match')}</div>`,{fixed:true,small:true});
     } else {
       show('room','Private match',connected?(packet.peer?'Opponent online':'Opponent away'):'Reconnecting…',`${desc}
-        <p class="intro">You command ${faction.name}. Your opponent controls ${D.factions[1-you].name}.</p>
+        <p class="intro">You command ${esc(faction.name)}. Your opponent controls ${esc(rival.name)}.</p>
         <p class="note">Refresh this tab to reconnect. If you need to switch devices, the host can create a replacement invite.</p>
         <div class="actions">${room.isHost() && !packet.peer?btn('reinvite','Replace guest invite'):''}${btn('confirm-leave','Leave match')}${btn('close','Back to game','primary')}</div>`,{small:true});
     }
@@ -879,7 +1019,7 @@
   }
   function returnLocal(message) {
     room?.disconnect();
-    packet=null;connected=false;musterKey='';resetTown();closePanel(false);
+    packet=null;connected=false;musterKey='';inviteFaction=null;resetTown();closePanel(false);
     if(localBeforeRoom) {s=localBeforeRoom.state;world=localBeforeRoom.world;}
     const backToTitle=localBeforeRoom?.title||!launch.hidden;
     localBeforeRoom=null;auto=false;busy=false;spell=null;
@@ -896,11 +1036,15 @@
     if(next.phase==='closed') return returnLocal('The private match has ended.');
     const old=packet,before=s,priorWorld=world;
     if(!old) localBeforeRoom={state:s,world,title:!launch.hidden};
+    if(old?.id!==next.id) inviteFaction=null;
     if(!launch.hidden)enterGame();
     packet=next;connected=true;auto=false;
     if(!next.state && !next.world) {
       if(next.phase!=='recruiting'||!next.ready[next.you]) busy=false;
-      roomInfo();return;
+      const top=panel.scrollTop;
+      roomInfo();
+      if(old&&old.phase===next.phase)panel.scrollTop=top;
+      return;
     }
     const first=!(old?.state||old?.world) || old.id!==next.id || old.game!==next.game;
     const advanced=!first && next.rev!==old.rev;
@@ -925,8 +1069,12 @@
     }
     draw();
     if(preserveTown) audio.setScene('town');
-    if(finished()) results();
-    else if(first) announce('Match joined · '+W.banner(next.you).name,1650);
+    if(finished()){
+      const top=modal==='results'?panel.scrollTop:0;
+      results();
+      if(top)panel.scrollTop=top;
+    }
+    else if(first) announce('Match joined · '+seatBanner(next.you,next.config,next.world).name,1650);
     else if(advanced && isHuman()) audio.play('turn');
     waitForTurn();
   }
@@ -943,7 +1091,7 @@
       if(packet && typeof peer==='boolean') packet.peer=peer;
       setConnection();if(resumed&&playingOnline())waitForTurn();
     },onClosed:()=>returnLocal('The private match has ended.')},createOptions).then(()=>{
-      if(accept&&packet?.phase==='invite'&&packet.seats.length===2)return room.join();
+      if(accept&&packet?.phase==='invite'&&packet.seats.length===2&&packet.waiting===false)return room.join();
     }).catch(e=>connectionError(e.message));
   }
 
@@ -990,7 +1138,22 @@
       case 'results':results();break;
       case 'rematch':
         if(playingOnline()) room.send('rematch').catch(e=>connectionError(e.message));
-        else start({...config(),first:(config().first+1)%(world?.players.length||2)});
+        else {
+          const prev=config(),n=world?.players.length||2;
+          const prevFactions=configFactions(prev,n);
+          const nextFactions=rematchFactions?.length===n?rematchFactions.slice():prevFactions;
+          const nextFirst=(prev.first+1)%n;
+          const changed=nextFactions.some((f,i)=>f!==prevFactions[i]);
+          const nextCfg={...prev,factions:nextFactions,first:nextFirst};
+          if(world) start(nextCfg);
+          else if(prev.town){
+            if(changed){delete nextCfg.armies;openTown(nextCfg);}
+            else start(nextCfg);
+          }else{
+            delete nextCfg.armies;
+            start(nextCfg);
+          }
+        }
         break;
       case 'host':host();break;
       case 'host-code':setup('code');break;
@@ -1000,9 +1163,12 @@
       case 'offline':returnLocal();break;
       case 'start-early':room.send('start').catch(e=>toast(e.message));break;
       case 'computer':room.send('computer',{seat:Number(el.dataset.replace)}).then(()=>{if(modal==='room')roomInfo();}).catch(e=>toast(e.message));break;
-      case 'join':
+      case 'join':{
         el.disabled=true;el.textContent='Joining…';
-        room.join(el.dataset.join===undefined?undefined:Number(el.dataset.join)).catch(e=>connectionError(e.message));break;
+        const seat=el.dataset.join===undefined?undefined:Number(el.dataset.join);
+        const arg=packet?.waiting!==false&&validFaction(inviteFaction)?{seat,faction:inviteFaction}:seat;
+        room.join(arg).catch(e=>connectionError(e.message));break;
+      }
       case 'copy-code':case 'copy':{
         const input=panel.querySelector('input');
         const code=action==='copy-code';
@@ -1065,6 +1231,15 @@
       setup(onlineLaunch);panel.scrollTop=top;
       panel.querySelector('[data-seat="'+side+'"]')?.focus({preventScroll:true});
     }
+    if(data.pickInviteFaction!==undefined){
+      const fid=Number(data.pickInviteFaction);
+      if(validFaction(fid)){
+        const top=panel.scrollTop;
+        inviteFaction=fid;roomInfo();panel.scrollTop=top;
+        panel.querySelector(`[data-pick-invite-faction="${fid}"]`)?.focus({preventScroll:true});
+      }
+      return;
+    }
     if(data.choice) {
       const key=data.choice,value=data.value;
       if(key==='human'&&draft.world&&W.mapFor(draft.realm).players>2){
@@ -1078,6 +1253,40 @@
       setup(onlineLaunch);
       panel.scrollTop=top;
       panel.querySelector(`[data-choice="${key}"][data-value="${value}"]`)?.focus({preventScroll:true});
+    }
+  });
+  panel.addEventListener('change',e=>{
+    const sel=e.target.closest('select');
+    if(!sel)return;
+    const d=sel.dataset,top=panel.scrollTop;
+    if(d.factionSeat!==undefined){
+      const seat=Number(d.factionSeat),fid=Number(sel.value);
+      if(!validFaction(fid))return;
+      const next=draftFactions(8);
+      next[seat]=fid;draft.factions=next;
+      setup(onlineLaunch);panel.scrollTop=top;
+      panel.querySelector(`[data-faction-seat="${seat}"]`)?.focus({preventScroll:true});
+    }else if(d.inviteFaction!==undefined){
+      const raw=sel.value,fid=raw===''?null:Number(raw);
+      inviteFaction=fid!==null&&validFaction(fid)?fid:null;
+      roomInfo();panel.scrollTop=top;
+      panel.querySelector('[data-invite-faction]')?.focus({preventScroll:true});
+    }else if(d.lobbyFaction!==undefined){
+      const seat=Number(d.lobbyFaction),fid=Number(sel.value);
+      if(!validFaction(fid))return;
+      room.send('faction',{seat,faction:fid}).then(()=>{
+        panel.scrollTop=top;
+        panel.querySelector(`[data-lobby-faction="${seat}"]`)?.focus({preventScroll:true});
+      }).catch(err=>{
+        toast(err.message);
+        if(modal==='results')results();else roomInfo();
+      });
+    }else if(d.rematchFaction!==undefined){
+      const seat=Number(d.rematchFaction),fid=Number(sel.value);
+      if(!validFaction(fid)||!rematchFactions)return;
+      rematchFactions[seat]=fid;
+      results();panel.scrollTop=top;
+      panel.querySelector(`[data-rematch-faction="${seat}"]`)?.focus({preventScroll:true});
     }
   });
   panel.addEventListener('cancel',e=>{e.preventDefault();dismiss();});

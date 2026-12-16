@@ -3,6 +3,8 @@
   'use strict';
   const R = root.BannerRules;
   const icons = {
+    affliction:'<path d="M7 21v-4C0 13 3 3 12 3s12 10 5 14v4zM10 18v3m4-3v3"/><circle cx="8.5" cy="11" r="1.7" fill="currentColor"/><circle cx="15.5" cy="11" r="1.7" fill="currentColor"/>',
+    weaken:'<path d="M5 6l7 6 7-6M5 13l7 6 7-6" stroke-width="3"/>',
     help:'<circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.4 2.65c-1.25.72-1.4 1.45-1.4 2.35m0 3v.2"/>',
     menu:'<path d="M3 5.5h18M3 12h18M3 18.5h18" stroke-width="2"/>',
     sound:'<path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path d="M15 8.5a5 5 0 0 1 0 7M18 5a9.5 9.5 0 0 1 0 14"/>',

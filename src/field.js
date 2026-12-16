@@ -14,7 +14,7 @@
   let hoverPath = null, hintText = '', touchTarget = null;
   const isTouch = () => window.matchMedia('(hover: none)').matches;
   const lowMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const artPath = (folder,u) => `assets/${folder}/${R.def(u).key}.webp`;
+  const artPath = (folder,u) => `assets/${u.faction>=3?'sprites':folder}/${R.def(u).key}.webp`;
 
   function setup(handlers) {
     callbacks = handlers;
@@ -26,7 +26,7 @@
       const n = i%4===0?3:2;
       return `<i style="width:${n}px;height:${n}px;left:${(i*37+1)%101}%;animation-delay:-${i*2.73}s;animation-duration:${10+i%9*1.6}s"></i>`;
     }).join('');
-    for (const u of D.units.flat()) for (const kind of ['sprites','march','action']) {
+    for (const u of D.units.slice(0,2).flat()) for (const kind of ['sprites','march','action']) {
       const preload = new Image();
       preload.src = `assets/${kind}/${u.key}.webp`;
     }
@@ -89,7 +89,9 @@
   }
 
   function markers(u) {
-    return `<span class="buffs">${u.guard?icon('shield'):''}${u.waited && s.queue.includes(u.id)?icon('hour'):''}${['fury','ward'].filter(k=>u[k]).map(k=>`<img src="assets/icons/${k}.webp" alt="">`).join('')}</span>`;
+    const harm=(u.poisonRounds||u.diseaseRounds||u.decay?icon('affliction'):'')+
+      (u.slow||u.weak?icon('weaken'):'');
+    return `<span class="buffs">${harm}${u.guard?icon('shield'):''}${u.waited && s.queue.includes(u.id)?icon('hour'):''}${['fury','ward'].filter(k=>u[k]).map(k=>`<img src="assets/icons/${k}.webp" alt="">`).join('')}</span>`;
   }
 
   function piece(u) {
@@ -103,7 +105,7 @@
         `<img class="${pose}" alt="" draggable="false" src="${artPath(folder,u)}">`).join('')}</span>
       <span class="count"><b></b><i></i></span><span class="buffs"></span><span class="hit-area"></span>`;
     el.style.setProperty('--size',d.size);
-    if((u.faction===2?1:u.faction??u.side)!==u.side) el.style.setProperty('--native-facing','-1');
+    if(([1,2,4].includes(u.faction??u.side)?1:0)!==u.side) el.style.setProperty('--native-facing','-1');
     troops.append(el);
     nodes.set(u.id,el);
     return el;
@@ -133,7 +135,7 @@
       const ally=Boolean(spell && targets.has(u.id) && a.side===u.side);
       const enemy=Boolean(a && u.side!==a.side && (spell?targets.has(u.id):legal.attacks.has(u.id)));
       el.className=`troop side${u.side}${u===a?' current':''}${ally?' spell-target legal':''}${enemy?' enemy-target legal':''}`;
-      el.setAttribute('aria-label',`${R.count(u)} ${R.name(u)}, ${s.names?.[u.side]||D.factions[u.side].name}, ${u.hp} health${enemy?', attackable':''}`);
+      el.setAttribute('aria-label',`${R.count(u)} ${R.name(u)}, ${s.names?.[u.side]||D.factions[s.config.factions?.[u.side]??u.side]?.name}, ${u.hp} health${R.status?.(u)?', '+R.status(u):''}${enemy?', attackable':''}`);
       el.style.removeProperty('--facing');
       el.querySelector('.buffs').outerHTML = markers(u);
       placePiece(el,u.pos);
@@ -421,6 +423,17 @@
       const el=nodes.get(e.actor);
       if(e.type==='round'){root.BannerAudio.play('round');continue;}
       if(!el) continue;
+      if(e.type==='heal'&&t){
+        t.hp=e.hp;
+        const target=nodes.get(t.id);
+        if(target)updateBadge(target,t);
+        floating(t.pos,'+'+e.amount+' HP','positive');
+      }
+      if(e.type==='status'&&t){
+        const label={slow:'Slowed',weak:'Weakened',decay:'Decay',disease:'Disease',poison:'Poison'};
+        floating(t.pos,label[e.kind]||e.kind);
+      }
+      if(e.type==='affliction'&&t)await impact(t,e.amount,e.kills,e.hp);
       if(e.type==='move') await travel(u,el,e);
       if(e.type==='strike') await strike(u,el,t,e);
       if(e.type==='cast') await cast(t,e);

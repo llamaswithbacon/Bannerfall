@@ -33,6 +33,14 @@
   --bt-accent: #a776e3;
   --bt-accent-soft: rgba(167, 118, 227, 0.28);
 }
+.bt-root.bt-side-3 {
+  --bt-accent: #3db876;
+  --bt-accent-soft: rgba(61, 184, 118, 0.28);
+}
+.bt-root.bt-side-4 {
+  --bt-accent: #c94a56;
+  --bt-accent-soft: rgba(201, 74, 86, 0.28);
+}
 .bt-root *, .bt-root *::before, .bt-root *::after { box-sizing: border-box; }
 .bt-root h1, .bt-root h2, .bt-root h3, .bt-root p, .bt-root ul, .bt-root ol, .bt-root dl, .bt-root dd { margin: 0; padding: 0; }
 .bt-root ul, .bt-root ol { list-style: none; }
@@ -333,14 +341,20 @@
 .bt-root .bt-modal-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
 .bt-root .bt-modal-actions .bt-btn { min-width: 140px; }
 .bt-root .bt-pass { display: grid; justify-items: center; gap: 12px; }
+.bt-root .bt-pass.bt-side-0 { --bt-pass-accent: #5b8fe0; }
+.bt-root .bt-pass.bt-side-1 { --bt-pass-accent: #a776e3; }
+.bt-root .bt-pass.bt-side-3 { --bt-pass-accent: #3db876; }
+.bt-root .bt-pass.bt-side-4 { --bt-pass-accent: #c94a56; }
 .bt-root .bt-pass .bt-portrait {
   width: 96px; height: 96px; padding: 3px; background: var(--bt-brushed);
-  box-shadow: 0 0 0 2px var(--bt-ink), 0 0 0 4px #a776e3, 0 6px 20px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0 0 2px var(--bt-ink), 0 0 0 4px var(--bt-pass-accent, #a776e3), 0 6px 20px rgba(0, 0, 0, 0.6);
 }
 .bt-root .bt-report { display: grid; gap: 10px; }
 .bt-root .bt-report-side { padding: 10px; border-radius: 10px; background: rgba(7, 11, 22, 0.55); border: 1px solid rgba(201, 164, 90, 0.25); }
 .bt-root .bt-report-side.bt-side-0 { border-left: 3px solid #5b8fe0; --bt-accent-soft: rgba(91, 143, 224, 0.3); }
 .bt-root .bt-report-side.bt-side-1 { border-left: 3px solid #a776e3; --bt-accent-soft: rgba(167, 118, 227, 0.3); }
+.bt-root .bt-report-side.bt-side-3 { border-left: 3px solid #3db876; --bt-accent-soft: rgba(61, 184, 118, 0.3); }
+.bt-root .bt-report-side.bt-side-4 { border-left: 3px solid #c94a56; --bt-accent-soft: rgba(201, 74, 86, 0.3); }
 .bt-root .bt-report-side h3 { font-family: 'Cinzel', serif; font-weight: 600; font-size: 14px; margin-bottom: 8px; color: var(--bt-gold-hi); }
 .bt-root .bt-report .bt-army { justify-content: start; }
 @keyframes bt-fade { from { opacity: 0; } to { opacity: 1; } }
