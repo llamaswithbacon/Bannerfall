@@ -382,3 +382,51 @@ p.centered{text-align:center}
   .panel .duel-seat .duel-pick img{width:46px}
   .panel .faction-pills{grid-template-columns:1fr}
 }
+/* The label column stays in view while comparing eight banners on a phone. */
+.match-stats{margin:16px 0;text-align:left}
+.match-stats h2{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px;font:600 16px var(--title);color:var(--pale);margin:0 0 8px}
+.match-stats h2 span{color:var(--gold);font:600 14px system-ui;font-variant-numeric:tabular-nums}
+.match-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:5px;scrollbar-color:#b08a50 #101b29}
+.match-stats table{width:100%;border-spacing:0;font-size:14px;font-variant-numeric:tabular-nums;text-align:center}
+.match-stats th,.match-stats td{padding:6px 10px;border-bottom:1px solid #dfbd791a}
+.match-stats thead th{min-width:126px;background:#1c3046;color:var(--pale);font:600 13px var(--title)}
+.match-stats thead .champion{background:#433626;color:#ffe3a4}
+.match-stats th:first-child{position:sticky;left:0;min-width:135px;text-align:left;background:#152438;color:var(--pale);font-weight:500;border-right:1px solid var(--line)}
+.match-stats th img{width:32px;height:32px;border-radius:50%;border:1px solid var(--gold);display:block;margin:0 auto 5px}
+.match-stats tr:nth-child(even) td{background:#95bee40b}
+.match-stats p{color:#c2cfe0;font-size:13px;line-height:1.4;margin:7px 0}
+@media(max-width:540px){
+  .match-stats table,.match-stats thead th{font-size:12px}
+  .match-stats th,.match-stats td{padding:6px 4px}
+  .match-stats th:first-child{min-width:96px}
+  .match-stats thead th{min-width:85px}
+}
+/* Fit the visible screen, including toolbar and keyboard changes. */
+:root{
+  --safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);
+  --safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px);
+  --play-top:calc(var(--view-top,0px) + var(--safe-t));
+  --play-height:calc(var(--view-height,100dvh) - var(--safe-t) - var(--safe-b));
+  --play-width:calc(100% - var(--safe-l) - var(--safe-r));
+}
+body #game,body #town,body #launch{
+  position:fixed;inset:var(--play-top) var(--safe-r) auto var(--safe-l);
+  height:var(--play-height);width:auto;min-height:0
+}
+dialog.panel{
+  position:fixed;inset:var(--play-top) var(--safe-r) calc(100% - var(--play-height) - var(--play-top)) var(--safe-l);
+  margin:auto;max-height:calc(var(--play-height) - 18px);max-width:calc(var(--play-width) - 18px);
+  scroll-padding-block:12px
+}
+@media(pointer:coarse){
+  html{-webkit-text-size-adjust:100%}
+  input[type=number],input[type=text],textarea{font-size:16px}
+  .panel .actions{flex-wrap:wrap}
+  .panel .actions .btn{min-width:0;white-space:normal}
+}
+.panel.results.wide:has(.many-seats){width:min(96vw,1220px)}
+.panel.results .match-swipe{margin-bottom:7px}
+@media(min-width:1270px){.match-stats .match-swipe{display:none}}
+#panel-title[tabindex="-1"]{outline:none}
+/* WebKit otherwise sizes the implicit battle row from the full icon images. */
+#dock{grid-auto-rows:minmax(0,1fr)}

@@ -53,10 +53,14 @@ test('turn ownership, revision checks and town costs are authoritative',()=>{
   cmd.plan.troops[0]++;
   assert.throws(()=>play(host,'world',{rev:entered.rev,command:cmd}),status(400));
   assert.deepEqual(sync(),entered);
-  cmd.plan.troops[0]--;
-  const hired=play(host,'world',{rev:entered.rev,command:cmd});
-  assert.equal(hired.world.players[0].gold,0);
-  assert.deepEqual(W.party(sync(guest).world,0).map(u=>u.id),[0,2,4]);
+  cmd.hires=[2];
+  assert.throws(()=>play(host,'world',{rev:entered.rev,command:cmd}),status(400));
+  const left=play(host,'world',{rev:entered.rev,command:{type:'travel',to:W.tile(4,8)}});
+  cmd.plan=W.visit(left.world).plan;
+  const hired=play(host,'world',{rev:left.rev,command:cmd});
+  assert.equal(hired.world.players[0].gold,1300);
+  assert.equal(W.visitor(sync(guest).world).id,2);
+  assert.throws(()=>play(host,'world',{rev:hired.rev,command:{...cmd,plan:W.visit(hired.world).plan,hires:[4]}}),status(400));
   const selected=play(host,'world',{rev:hired.rev,command:{type:'select',id:2}});
   const x=W.active(selected.world);
   x.troops[0]++;

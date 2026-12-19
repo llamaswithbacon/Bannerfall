@@ -20,7 +20,7 @@ function staticFiles() {
   }
   for(const name of ['index.html','src/game.js','src/ai.js','src/engine.js','src/art.js','src/field.js',
     'src/data.js','src/game.css','src/panels.css','src/audio.js','src/online.js','src/town.css','src/town.js',
-    'src/vision.js','src/casualties.js','src/casualties.css','src/title.js','src/title.css',
+    'src/vision.js','src/match.js','src/casualties.js','src/casualties.css','src/title.js','src/title.css',
     'src/scouting.css','src/strategy.js','src/realms.js','src/world.js','src/session.js','src/direct.js','src/world.css','src/atlas.js','src/map-view.js','src/adventure-ui.js']) register(name);
   for(const folder of ['action','battlefields','fonts','icons','march','portraits','sprites','towns','units','world','castles','buildings','terrain']) {
     const dir='assets/'+folder;

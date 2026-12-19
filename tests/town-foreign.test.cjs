@@ -142,6 +142,9 @@ test('open validates foreign arrays and both limits', () => {
   const s = setup({ foreign: [0, 2, 0, 0, 0, 0], heroForeign: [0, 0, 3, 0, 0, 0] });
   const frozen = JSON.stringify(s);
   const m = mount(s);
+  assert.match(m.stage(), /&larr; To garrison/);
+  assert.match(m.stage(), /data-fid="f-2-g-all"[^>]*>&larr; All/);
+  assert.match(m.stage(), /data-fid="f-2-h-all"[^>]*>All &rarr;/);
   m.act('fmove', 2, 2);
   m.act('fmove', 1, -1);
   m.act('wcommit');

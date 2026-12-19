@@ -12,6 +12,8 @@ Towns reveal a radius of four tiles and commanders reveal five. Unexplored land 
 
 After combat, the report lists each side’s starting forces, losses and survivors by troop type. Retreats list deserters separately.
 
+The final report compares each banner’s victories, troop losses, captures, construction, hiring and finances. Gold earned includes daily income, treasure and shrine rewards. Gold per day divides that total by days active, including day one. Starting gold is excluded. Elapsed time runs from deployment to the last order, including time away. Matches saved before tracking was added show partial totals.
+
 ## Choose your faction
 
 Use the selector under each portrait to choose a faction for that player or computer. Players may pick the same faction. In a private room, choose before the last guest joins.
@@ -66,7 +68,7 @@ Solo progress is saved in that phone's browser. It doesn't sync with other devic
 The first visit opens a solo match on the Shattered Vale. You start with 2,400 gold and one commander. Your selected rider has a gold marker. Choose a destination to move as far as today's movement allows. On a touchscreen, tap once to preview the path and again to ride. Drag to pan a larger map, scroll to zoom and select the overview to jump.
 
 - **Run your towns.** **Town** opens a town screen from anywhere and **Ride home** sends the selected commander there. If you hold several towns, both buttons first ask which one. Build or expand one troop building per town each day. Buildings cost 200 to 800 gold and expansions 200 to 450. Troop prices follow their strength, from about 23 gold for a Bone Guard to 575 for a Bone Dragon. Stocks grow every seven days.
-- **Hire commanders.** Each town's **Command hall** offers its two local officers. A Pathfinder costs 1,100 gold and rides seven steps a day. A Spellweaver costs 1,300 gold and starts with 20 mana. If you have no commander in the field and no officer is available, a Watch captain leads six guards for 1,000 gold.
+- **Hire commanders.** A new or returning commander arrives inside the hiring town. Move the commander out before hiring another there. Each town's **Command hall** offers its two local officers. A Pathfinder costs 1,100 gold and rides seven steps a day. A Spellweaver costs 1,300 gold and starts with 20 mana. If you have no commander in the field and no officer is available, a Watch captain leads six guards for 1,000 gold.
 - **Mix your armies.** A commander leads up to six troop types, and a captured town still trains its founders' troops. Troops from all four factions can march side by side. Each town also keeps a garrison of up to four stacks. Ride in to move troops between the commander and the garrison.
 - **Share an army.** Place two allied riders next to each other, open the selected commander's portrait, choose **Trade**, and use the sliders. Each commander must keep at least one troop.
 - **Explore.** A chest gives 550 gold. A mine adds 250 gold per day until someone else claims it. A windmill restores three steps once per week. Defeat the shrine wardens to earn 800 gold and a relic that raises the winner's maximum mana by four. Wild creatures guard some chests, mines and free cities. They stay at their post and keep their losses until someone beats them.

@@ -1,6 +1,6 @@
 #world-view{position:absolute;inset:0;overflow:auto;scrollbar-width:none;overscroll-behavior:contain;touch-action:pan-x;background:#183724}
 #world-view::-webkit-scrollbar{display:none}
-#map-plane{position:relative;isolation:isolate;container-type:size;background:url(../assets/world/valley.webp) center/100% 100% no-repeat;width:100%;height:100%;min-width:calc((100dvh - var(--dock)) * 1.47);--tile:4cqw;--item:min(4cqw,8.1cqh)}
+#map-plane{position:relative;isolation:isolate;container-type:size;background:url(../assets/world/valley.webp) center/100% 100% no-repeat;width:100%;height:100%;min-width:calc((var(--play-height,100dvh) - var(--dock)) * 1.47);--tile:4cqw;--item:min(4cqw,8.1cqh)}
 #world-view:focus-visible{outline:1px solid var(--gold);outline-offset:-3px}
 #game.overland #motes,#game.overland #landscape,#game.overland .vignette{display:none}
 .map-shade,#trail,#points,#riders,#world-events,.water-glints{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
@@ -64,27 +64,27 @@
 .mini-hero[aria-pressed=true]{border-color:var(--pale);box-shadow:0 0 0 1px #e5b365,0 0 8px #ffc34f}
 .mini-hero[aria-pressed=true] img,.mini-hero:hover img{opacity:1}
 .mini-hero span{position:absolute;bottom:-3px;right:-3px;border:1px solid var(--accent);background:var(--deep);padding:1px 4px;border-radius:2px;line-height:1.1;font-size:14px}
-#world-bar{position:relative;background:var(--grain),linear-gradient(#172635,#0e1722 50%,#0b121b);border-top:3px solid #c5a367;box-shadow:0 -6px 17px #0007,inset 0 1px 3px #080d18;display:grid;grid-template-columns:23% minmax(0,1fr) 23%;gap:2vw;align-items:center;padding:5px var(--frame) 0}
+#world-bar{position:relative;background:var(--grain),linear-gradient(#172635,#0e1722 50%,#0b121b);border-top:3px solid #c5a367;box-shadow:0 -6px 17px #0007,inset 0 1px 3px #080d18;display:grid;grid-template-columns:23% minmax(0,1fr) 23%;gap:2vw;align-items:center;padding:4px var(--frame)}
 #world-bar:before{content:"";position:absolute;top:3px;left:0;right:0;height:1px;background:linear-gradient(90deg,#ad8442,#7d663d,#d6b873,#79623d,#b08b50)}
-.resources{display:grid;gap:clamp(4px,.68vh,11px);padding:0 .7vw;color:var(--text)}
-.treasury,.travel-count{display:flex;align-items:center;gap:.7vw}
-.treasury strong{font:700 clamp(20px,1.8vw,36px) var(--title);color:#ffe09b;text-shadow:0 1px 2px black}
-.coin{display:inline-block;width:clamp(18px,1.57vw,32px);aspect-ratio:1;border:2px solid #ffdf8b;border-radius:50%;background:radial-gradient(circle at 38% 30%,#fff0ae 4%,#ecaf42 44%,#b67626 73%);box-shadow:0 0 0 1px #6a4622,inset 0 0 0 1px #ac7628,0 1px 6px #020713a6}
-.treasury span{color:#dac08c;font-size:clamp(15px,1.16vw,22px);margin-left:auto}
+.resources{display:grid;gap:clamp(2px,calc(var(--play-height,100dvh) * .0065),10px);padding:0 .6vw;color:var(--text);min-width:0}
+.treasury,.travel-count{display:flex;align-items:center;gap:clamp(4px,.6vw,10px);min-width:0}
+.treasury strong{font:700 clamp(20px,1.8vw,36px) var(--title);color:#ffe09b;text-shadow:0 1px 2px black;white-space:nowrap}
+.coin{display:inline-block;width:clamp(18px,1.57vw,32px);aspect-ratio:1;flex:none;border:2px solid #ffdf8b;border-radius:50%;background:radial-gradient(circle at 38% 30%,#fff0ae 4%,#ecaf42 44%,#b67626 73%);box-shadow:0 0 0 1px #6a4622,inset 0 0 0 1px #ac7628,0 1px 6px #020713a6}
+.treasury span{color:#dac08c;font-size:clamp(15px,1.16vw,22px);margin-left:auto;white-space:nowrap}
 .travel-count{font-size:clamp(14px,1.09vw,21px);color:#d8dce0;justify-content:space-between}
 .travel-count span{font:600 .9em var(--title)}
 #step-bar{display:flex;gap:5px}
-#step-bar i{display:block;flex:1;border:1px solid #9b824f85;transform:skewX(-22deg);height:clamp(6px,1.26vh,14px);background:#050b14}
+#step-bar i{display:block;flex:1;border:1px solid #9b824f85;transform:skewX(-22deg);height:clamp(5px,calc(var(--play-height,100dvh) * .012),13px);background:#050b14}
 #step-bar .on{border-color:#a4e6c2;background:linear-gradient(#b9f2bb,#4aa068 65%,#296044)}
-.expedition{display:grid;grid-template-rows:22% minmax(0,1fr) 23%;height:95%;justify-items:center;align-items:center;min-width:0;border-inline:1px solid var(--line)}
-#warband{height:100%;width:94%;display:flex;align-items:center;justify-content:center;gap:clamp(5px,.75vw,14px)}
-.army-unit{position:relative;display:block;width:min(14%,calc(var(--dock)*.465));background:#111a29;border:1px solid #bd9b5f;box-shadow:0 2px 5px #000a;border-radius:2px}
+.expedition{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%;padding:1px 6px 2px;gap:1px;justify-items:center;align-items:center;min-width:0;border-inline:1px solid var(--line)}
+#warband{height:100%;width:100%;padding-inline:4px;display:flex;align-items:center;justify-content:center;gap:clamp(5px,.75vw,14px)}
+.army-unit{position:relative;display:block;width:min(14%,calc((var(--dock) - 44px)*.92),calc(var(--dock)*.44));background:#111a29;border:1px solid #bd9b5f;box-shadow:0 2px 5px #000a;border-radius:2px}
 .army-unit b{position:absolute;z-index:2;right:-3px;bottom:-3px;background:var(--deep);border:1px solid var(--accent);border-radius:3px;min-width:1.42em;padding:0 .18em;font:700 clamp(13px,1.12vw,20px)/1.1 var(--body);color:white}
 .army-unit.vacant{border-color:#614c33}
 .army-unit.vacant .portrait{filter:grayscale(.85) brightness(.43);opacity:.76}
 .army-unit.vacant b{background:#0e1622;border-color:#88714a;color:#bfb5a2}
 .army-unit:hover{border-color:#ffe397;filter:brightness(1.12)}
-#journey-hint{font-size:clamp(14px,1.17vw,21px);max-width:96%;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#journey-hint{font-size:clamp(14px,1.17vw,21px);line-height:1.15;max-width:98%;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .map-orders{display:flex;align-items:center;justify-content:center;gap:1.1vw;height:100%}
 .map-orders .command{height:74%}
 .map-orders,.expedition,#warband{min-height:0}
@@ -122,23 +122,27 @@
 .scouting small{font-size:14px;line-height:1.1;display:block;margin:4px 0}
 .panel p.adventure-intro{margin-top:0}
 @media(max-height:650px) and (orientation:landscape){
-  .treasury strong{font-size:clamp(15px,3.8vh,22px)}.treasury span,.travel-count{font-size:clamp(12px,2.55vh,16px)}
-  .treasury .coin{width:14px}.resources{gap:3px}
-  #journey-hint{font-size:clamp(11px,2.4vh,14px)}
-  .castle-name{font-size:clamp(10px,2.25vh,13px);padding:1px 6px;gap:4px}.castle-name i{width:3px;height:3px}
-  .army-unit b,.mini-hero span{font-size:10px}
+  .treasury strong{font-size:clamp(14px,min(2.3vw,calc(var(--play-height,100dvh) * .036)),22px)}.treasury span,.travel-count{font-size:clamp(10.5px,min(1.65vw,calc(var(--play-height,100dvh) * .024)),15px)}
+  .treasury .coin{width:clamp(13px,calc(var(--play-height,100dvh) * .026),16px)}.resources{gap:2px;padding:0 2px}
+  .expedition{padding:1px 4px;gap:0}
+  #warband{gap:clamp(3px,.55vw,8px)}
+  .army-unit{width:min(13.8%,calc((var(--dock) - 32px)*.88),48px)}
+  .army-unit b{right:-1px;bottom:-1px;font-size:clamp(9px,calc(var(--play-height,100dvh) * .021),12px);padding:0 .14em}
+  #journey-hint{font-size:clamp(10px,calc(var(--play-height,100dvh) * .023),13.5px)}
+  .castle-name{font-size:clamp(10px,calc(var(--play-height,100dvh) * .0225),13px);padding:1px 6px;gap:4px}.castle-name i{width:3px;height:3px}
+  .mini-hero span{font-size:10px}
   .mini-hero{width:33px}
-  .map-orders .command{height:80%}
+  .map-orders .command{height:82%;padding:2px 3px}
 }
 @media(orientation:portrait) and (max-width:1100px){
-  #world-bar{grid-template-columns:45% minmax(0,1fr);grid-template-rows:53% 47%;gap:0 5%}
-  .expedition{grid-row:1;grid-column:1/-1;border:0}
-  .expedition #warband{gap:2vw}.expedition .army-unit{width:min(13%,calc(var(--dock)*.24))}
-  .map-orders{gap:2vw}
-  .map-orders .command{height:83%}
-  .resources{gap:4px}.treasury strong{font-size:18px}
-  .treasury span,.travel-count{font-size:14px}
-  #journey-hint{font-size:14px}
+  #world-bar{grid-template-columns:45% minmax(0,1fr);grid-template-rows:52% 48%;gap:0 5%;padding:3px var(--frame) 4px}
+  .expedition{grid-row:1;grid-column:1/-1;border:0;padding:1px 0 2px}
+  .expedition #warband{gap:1.8vw;padding-inline:0}.expedition .army-unit{width:min(13%,calc((var(--dock)*.52 - 28px)*.92),56px)}
+  .map-orders{gap:2vw;height:100%;padding:2px 0}
+  .map-orders .command{height:86%;padding:2px 3px}
+  .resources{gap:clamp(2px,calc(var(--dock)*.022),5px);padding:0}.treasury strong{font-size:clamp(14px,3.3vw,18px)}
+  .treasury span,.travel-count{font-size:clamp(10.5px,2.4vw,13px)}
+  #journey-hint{font-size:clamp(11.5px,min(2.5vw,calc(var(--dock)*.095)),14px)}
   #party-switch{gap:5px}
   .castle-name{font-size:13px;gap:6px}
   .unit-roster button{font-size:14px;padding:5px 3px;gap:4px}
@@ -192,33 +196,39 @@
 .atlas-row button:disabled{opacity:.5}
 .atlas-row #standings{flex:1.9;font-size:15px}
 @media(max-width:1000px) and (orientation:landscape){
-  #world-bar{grid-template-columns:22% minmax(0,1fr) 29%}
-  #atlas{width:159px}
-  #journey-hint{font-size:13px}
-}
-@media(max-height:540px){
-  #atlas{width:135px;padding:3px}
-  .atlas-row button{font-size:16px;min-height:23px}
-  .atlas-row #standings{font-size:13px}
-  .atlas-row .ico{width:14px;height:14px}
-  .map-orders .command span{font-size:clamp(8px,1.4vw,12px)}
+  #world-bar{grid-template-columns:22% minmax(0,1fr) 29.5%;gap:1vw}
+  #atlas{width:clamp(116px,17vw,159px)}
+  #journey-hint{font-size:clamp(10px,min(1.6vw,calc(var(--play-height,100dvh) * .023)),13px)}
+  .map-orders .command span{font-size:clamp(8.5px,min(1.22vw,calc(var(--play-height,100dvh) * .021)),12.5px);line-height:1.08}
 }
 @media(orientation:portrait) and (max-width:1100px){
-  #world-bar{grid-template-columns:36% minmax(0,1fr);gap:0 3%}
+  #world-bar{grid-template-columns:38% minmax(0,1fr);gap:0 3%}
   .map-orders{gap:1.25vw}
-  .map-orders .command span{font-size:clamp(9px,2.58vw,14px)}
-  .treasury span,.travel-count{font-size:12px}
-  .treasury .coin{width:14px}
-  .treasury strong{font-size:16px}
-  #atlas{width:clamp(144px,36vw,208px)}
-  .atlas-row button{min-height:30px}
+  .map-orders .command span{font-size:clamp(8.5px,2.35vw,14px);line-height:1.1}
+  .treasury span,.travel-count{font-size:clamp(10.5px,2.4vw,13px)}
+  .treasury .coin{width:clamp(12px,2.8vw,15px)}
+  .treasury strong{font-size:clamp(14px,3.3vw,18px)}
+  #atlas{width:clamp(124px,min(34vw,calc(var(--play-height,100dvh) * .28)),200px)}
+  .atlas-row button{min-height:28px}
   .atlas-row #standings{font-size:13px}
   .atlas-row .ico{width:15px}
+}
+@media(max-height:540px){
+  #atlas{width:clamp(108px,min(28vw,calc(var(--play-height,100dvh) * .30)),135px);padding:3px}
+  .atlas-row{padding-top:3px;gap:2px}
+  .atlas-row button{font-size:15px;min-height:22px}
+  .atlas-row #standings{font-size:12px}
+  .atlas-row .ico{width:13px;height:13px}
+  #fold-map{width:28px;height:28px;font-size:16px;padding:0 0 3px}
+  .map-orders .command span{font-size:clamp(8px,min(1.25vw,calc(var(--play-height,100dvh) * .021)),12px)}
+}
+@media(orientation:portrait) and (max-height:540px) and (max-width:1100px){
+  .map-orders .command span{font-size:clamp(8.5px,2.35vw,13px)}
 }
 
 #warband .rehire{display:flex;align-items:center;gap:10px;padding:4px 12px 4px 5px;font-size:clamp(14px,1.15vw,20px);font-weight:700;color:var(--pale);background:linear-gradient(#253c52,#142233);border:1px solid var(--edge);border-radius:5px}
 #warband .rehire:hover:not(:disabled){border-color:var(--gold)}
-#warband .rehire img{width:clamp(30px,4.5dvh,46px);aspect-ratio:1;object-fit:cover;border:1px solid var(--gold);border-radius:50%}
+#warband .rehire img{width:clamp(26px,calc(var(--play-height,100dvh) * .045),46px);aspect-ratio:1;object-fit:cover;border:1px solid var(--gold);border-radius:50%}
 
 /* Towns. The keep shows the house that built it, the pennant, ground ring
  * and nameplate show whoever holds it now. Independent towns fly stone grey. */
@@ -265,7 +275,7 @@
 
 /* Empty command. A banner stands in for a commander until one is hired. */
 .hero.vacant .hero-medallion img{filter:saturate(.55) brightness(.8)}
-.hero .vacant-note{display:block;font:italic 600 clamp(12px,.95vw,17px)/1.2 var(--body);color:#cdbf9f;letter-spacing:.02em;white-space:nowrap}
+.hero .vacant-note{display:block;font:italic 600 clamp(10px,.95vw,17px)/1.2 var(--body);color:#cdbf9f;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 #warband .rehire{max-width:100%;min-height:44px;text-align:left;box-shadow:0 2px 6px #0009,0 0 12px -3px var(--glow,#ffcf6a)}
 #warband .rehire span{display:grid;gap:1px;min-width:0}
 #warband .rehire b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -277,17 +287,31 @@
 @media(prefers-reduced-motion:reduce){#warband .rehire:not(:disabled){animation:none}}
 
 /* Town count on the dock button when several towns fly your banner. */
-#go-town{position:relative}
+#go-town{position:relative;overflow:visible}
 #go-town[data-count]:after{content:attr(data-count);position:absolute;top:-6px;right:-6px;min-width:1.5em;padding:2px 4px;border-radius:9px;background:linear-gradient(#d4a650,#7a5420);border:1px solid #ffe7a6;color:#fff;font:700 13px/1 var(--body);text-align:center;box-shadow:0 1px 4px #000a;pointer-events:none}
 
 /* Long parties scroll sideways instead of spilling over the minimap. */
 #party-switch{max-width:min(48vw,560px);overflow-x:auto;overflow-y:hidden;padding:4px 5px 5px;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#a48451 transparent;overscroll-behavior-x:contain;touch-action:pan-x}
 #party-switch .mini-hero{flex:none;scroll-snap-align:center;min-width:40px;min-height:40px}
 #party-switch.crowded{mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent)}
+@media(max-height:650px) and (orientation:landscape){
+  #go-town[data-count]:after{top:-4px;right:-4px;font-size:11px;padding:1px 3px}
+  #warband .rehire{min-height:0;padding:2px 8px 2px 3px;gap:6px;font-size:clamp(11px,1.5vw,15px)}
+  #warband .rehire img{width:clamp(22px,calc(var(--dock) * .35),34px)}
+  .hero .vacant-note{font-size:clamp(9.5px,calc(var(--play-height,100dvh) * .022),13px);line-height:1.1}
+  #party-switch .mini-hero{min-width:33px;min-height:33px}
+}
 @media(orientation:portrait) and (max-width:1100px){
-  #party-switch{max-width:calc(100vw - clamp(144px,36vw,208px) - 3 * var(--frame))}
+  .hero .vacant-note{font-size:clamp(9px,2vw,12px);line-height:1.1}
+  #party-switch{max-width:calc(100% - clamp(124px,min(34vw,calc(var(--play-height,100dvh) * .28)),200px) - 3 * var(--frame) - 42px)}
+}
+@media(orientation:portrait) and (max-height:540px) and (max-width:1100px){
+  #party-switch{max-width:calc(100% - clamp(108px,min(28vw,calc(var(--play-height,100dvh) * .30)),135px) - 3 * var(--frame) - 36px)}
 }
 #fold-map{position:absolute;right:calc(100% + 5px);top:-1px;color:var(--pale);font:700 20px/1 var(--body);padding:0 0 5px;width:34px;height:34px;background:#152438;border:1px solid var(--gold);border-radius:4px;box-shadow:0 2px 6px #020815af}
+@media(max-height:540px){
+  #fold-map{width:28px;height:28px;font-size:16px;padding:0 0 3px}
+}
 #fold-map:hover{background:#30445b}
 #atlas.folded{width:auto;padding:0}
 #atlas.folded #overview,#atlas.folded .atlas-row{display:none}

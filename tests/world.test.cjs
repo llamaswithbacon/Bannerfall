@@ -48,19 +48,23 @@ test('an empty town can hire a commander and both new riders have independent tu
     assert.equal(events.at(-1).type,'visit');
     assert.equal(h.moves,2);
     for(const ids of [[side+2,side+2],[3-side],[side],[side+6],['2']])checkNoChange(w,{type:'town',plan:W.visit(w).plan,hires:ids});
-    assert.equal(shop(w,[side+2,side+4]).filter(e=>e.type==='hire').length,2);
-    assert.equal(w.players[side].gold,0);
-    assert.equal(W.town(w,side,homes[side]).builtToday,false);
-    assert.equal('builtToday' in w.players[side],false);
-    assert.equal(W.offers(w).filter(c=>!c.unavailable).length,0);
-    assert.equal(party(w).length,3);
-    for(const rider of party(w).slice(1))assert.ok(W.nextTo(h,rider));
+    checkNoChange(w,{type:'town',plan:W.visit(w).plan,hires:[side+2]});
+    assert.ok(W.offers(w).every(o=>o.unavailable));
+    assert.ok(travel(w,W.board(w).neighbors[homes[side]][0]));
+    checkNoChange(w,{type:'town',plan:W.visit(w).plan,hires:[side+2,side+4]});
+    assert.ok(shop(w,[side+2]));
+    assert.equal(W.visitor(w).id,side+2);
+    checkNoChange(w,{type:'town',plan:W.visit(w).plan,hires:[side+4]});
     act(w,{type:'select',id:side+2});
     const scout=active(w);
     assert.equal(scout.moves,7);
     assert.ok(travel(w,tile(side?18:6,9)));
     assert.ok(scout.moves<7);
-    assert.equal(h.moves,2);
+    assert.equal(h.moves,1);
+    assert.ok(shop(w,[side+4]));
+    assert.equal(W.visitor(w).id,side+4);
+    assert.equal(w.players[side].gold,0);
+    assert.equal(W.town(w).builtToday,false);
     act(w,{type:'select',id:side+4});
     assert.equal(active(w).mana,20);
     day(w);assert.equal(scout.moves,7);assert.equal(h.moves,5);
@@ -75,7 +79,9 @@ test('building, purchasing troops and hiring a commander draw from one shared to
   travel(w,homes[0]);
   const plan=W.visit(w).plan;plan.built[3]=true;plan.troops[3]=2;
   checkNoChange(w,{type:'town',plan,hires:[2,4]});
-  assert.ok(shop(w,[2],plan));
+  assert.ok(shop(w,[],plan));
+  assert.ok(travel(w,tile(4,8)));
+  assert.ok(shop(w,[2]));
   assert.equal(p.gold,2400-cat[3].build-2*cat[3].price-1100);
   const keep=W.town(w,0,homes[0]);
   assert.equal(keep.stock[3],D.units[0][3].count-2);
@@ -84,8 +90,8 @@ test('building, purchasing troops and hiring a commander draw from one shared to
   const other=W.visit(w).plan;
   other.expanded[0]=true;
   assert.equal(shop(w,[],other),null);
-  travel(w,tile(4,8));act(w,{type:'select',id:2});
-  assert.ok(travel(w,homes[0]));
+  act(w,{type:'select',id:2});
+  assert.equal(active(w).pos,homes[0]);
   const scoutVisit=W.visit(w);
   assert.equal(scoutVisit.builtToday,true);
   assert.equal(scoutVisit.plan.built[3],true);
@@ -98,7 +104,7 @@ test('building, purchasing troops and hiring a commander draw from one shared to
 });
 
 test('army transfers conserve every troop type, enforce adjacency and require two living armies',()=>{
-  const w=W.create();travel(w,homes[0]);shop(w,[2]);
+  const w=W.create();travel(w,tile(4,8));shop(w,[2]);
   const a=active(w),b=byId(w,2),total=()=>a.troops.map((n,i)=>n+b.troops[i]);
   const before=total();
   for(const troops of [before,[0,0,0,0,0,0],[1,2,3,4,0,0],[1,1.5,1,0,0,0],[-1,1,1,0,0,0]]){
@@ -158,7 +164,9 @@ test('an expansion grows next week’s troop stock without retroactive recruits'
 
 test('a duel won on an enemy gate takes the town at once, but its owner rides on until the last commander falls',()=>{
   const w=W.create(),h=active(w);
-  travel(w,homes[0]);shop(w,[2]);
+  shop(w,[2]);act(w,{type:'select',id:2});
+  assert.ok(travel(w,tile(3,9)));act(w,{type:'select',id:0});
+  assert.ok(travel(w,homes[0]));
   const attacker=byId(w,1);
   attacker.pos=tile(4,8);
   h.troops=[1,0,0,0,0,0];h.mana=0;

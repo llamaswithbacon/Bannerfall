@@ -4,6 +4,21 @@
   const F = root.BannerField, A = root.BannerArt, audio = root.BannerAudio;
   const room = root.BannerOnline;
   const $ = id => document.getElementById(id);
+  // iOS can change the visible height without resizing the layout viewport.
+  // Leave pinch zoom alone so players can pan over a magnified board.
+  const viewport=root.visualViewport;
+  if(viewport){
+    const fitScreen=()=>{
+      if(Math.abs(viewport.scale-1)>.01||!viewport.height)return;
+      const style=document.documentElement.style;
+      style.setProperty('--view-height',Math.floor(viewport.height)+'px');
+      style.setProperty('--view-top',Math.round(viewport.offsetTop)+'px');
+    };
+    viewport.addEventListener('resize',fitScreen);
+    viewport.addEventListener('scroll',fitScreen);
+    root.addEventListener('pageshow',fitScreen);
+    fitScreen();
+  }
   const ctrl = action => document.querySelector(`#game [data-do="${action}"]`);
   const panel=$('panel'), town=$('town');
   const { icon, escape:esc, portrait, stats, health } = A;
@@ -93,6 +108,7 @@
   }
   function save() {
     if(config().mode==='online'||playingOnline()) return;
+    root.BannerMatch.clock(world||s,Date.now());
     storage.put(world?'adventure-v2':'battle-v1',world?{world,state:s}:s);
   }
   function validBattle(old) {
@@ -108,6 +124,8 @@
         if(!validBattle(old)) return false;
         s=old;world=null;
       }
+      const match=world||s;
+      if(match.startedAt==null){match.partialStats=true;root.BannerMatch.clock(match,Date.now());}
       const cfg=config();
       Object.assign(draft,{realm:cfg.realm||draft.realm,localSeats:cfg.humans?.slice()||null,mode:cfg.mode,human:cfg.human,map:cfg.map,difficulty:cfg.difficulty,town:!!cfg.town,world:adventure,dayLimit:0});
       return true;
@@ -331,6 +349,7 @@
     const cfg={...options,seed:seed()};
     world=cfg.world?W.create(cfg):null;
     s=world?null:R.create(cfg);
+    if(s&&cfg.town&&cfg.muster)s.muster=cfg.muster;
     rememberMode();save();draw();waitForTurn();
   }
   function rememberMode(){
@@ -446,7 +465,12 @@
     </div>`;
     if(!panel.open) panel.showModal();
     panel.scrollTop=0;
-    const focus=panel.querySelector('[autofocus],.primary:not(:disabled)')||panel.querySelector('button:not(:disabled)');
+    // WebKit may jump to an offscreen primary button even with preventScroll.
+    // Start long panels at their heading so the opening content stays visible.
+    const heading=panel.querySelector('#panel-title');
+    const long=panel.scrollHeight>panel.clientHeight+1;
+    if(long)heading.tabIndex=-1;
+    const focus=long?heading:panel.querySelector('[autofocus],.primary:not(:disabled)')||panel.querySelector('button:not(:disabled)');
     focus?.focus({preventScroll:true});
   }
   function btn(action,text,style='',disabled=false) {
@@ -484,7 +508,7 @@
       ['wing','Ride out','Choose a destination to travel. Tap twice on touchscreens. Drag larger maps, zoom with the wheel and click the overview to jump.'],
       ['crown','Capture towns','Enter a town to claim it. Defeat any guards first. You keep its buildings and recruit its local troops. Independent towns stay unchanged until claimed. Each town earns 500 gold a day.'],
       ['shield','Manage town','Open Town from anywhere. Build or expand once per town each day. Troops restock weekly. Ride home to refill mana and move troops between a commander and four garrison slots.'],
-      ['star','Hire commanders','Open the Command hall in town. Each hire brings troops and moves independently. Use the small portraits to switch commanders.'],
+      ['star','Hire commanders','Open the Command hall in an empty town. Your hire arrives inside with troops. Ride out before hiring another there. Use the small portraits to switch commanders.'],
       ['link','Transfer troops','Select an adjacent friendly commander to trade. Move the sliders to divide each stack. Each leader must keep at least one troop.'],
       ['eye','Fog of war','Towns reveal four tiles around them and commanders reveal five. Black ground is unexplored. Grey ground shows landmarks as you last saw them. Computer players have the same sight limits.'],
       ['eye','Explore','Chests yield 550 gold. Mines add 250 per day until captured. A windmill grants 3 steps once per week. Fight shrine wardens for gold and a relic.'],
@@ -699,11 +723,11 @@
     const units=cultures.map(f=>D.units[f]);
     townCleanup=root.BannerTown.open(town,{
       mode:online?'online':cfg.mode,human:cfg.human,factions,units,cultures,
-      onStart(armies){
+      onStart(armies,plans){
         resetTown();
         if(online){
-          room.send('recruit',{army:armies[cfg.human]}).catch(e=>{musterKey='';connectionError(e.message);});
-        } else start({...cfg,factions:cultures,armies});
+          room.send('recruit',{army:armies[cfg.human],plan:plans[cfg.human]}).catch(e=>{musterKey='';connectionError(e.message);});
+        } else start({...cfg,factions:cultures,armies,muster:armies.map((a,i)=>root.BannerMatch.muster(cultures[i],a,plans[i]))});
       },
       onCancel(){
         resetTown();
@@ -807,10 +831,11 @@
     show('results',label,title,`
       ${draw?'':`<img class="captain-art" src="${art}" alt="">`}
       <p class="intro">${reason}</p>
+      ${final?root.BannerMatch.render(world,s):''}
       ${map?'':root.BannerCasualties.render(s)}
       ${rematchHtml}
       ${online&&packet.agreed?.some((ready,i)=>ready&&i!==packet.you)?'<p class="emphasis">Rematch votes · '+packet.agreed.filter(Boolean).length+' / '+packet.config.humans.length+'</p>':''}
-      <div class="actions">${btn('log',map?'Adventure log':'Battle log')}${final?btn(online?'leave':'setup',online?'Leave':'New game')+btn('rematch',voted?'Waiting…':'Rematch','primary',voted):btn('return-map','Return to map','primary')}</div>`,{wide:final&&(world?.players.length||2)>4});
+      <div class="actions">${btn('log',map?'Adventure log':'Battle log')}${final?btn(online?'leave':'setup',online?'Leave':'New game')+btn('rematch',voted?'Waiting…':'Rematch','primary',voted):btn('return-map','Return to map','primary')}</div>`,{wide:final});
   }
 
   function rosterGrid(rows,opts={}){
@@ -1148,7 +1173,7 @@
           if(world) start(nextCfg);
           else if(prev.town){
             if(changed){delete nextCfg.armies;openTown(nextCfg);}
-            else start(nextCfg);
+            else start({...nextCfg,muster:s.muster});
           }else{
             delete nextCfg.armies;
             start(nextCfg);

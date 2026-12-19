@@ -7,7 +7,7 @@
  *     cultures: [0 | 1 | 3 | 4, 0 | 1 | 3 | 4], // optional, defaults to [0, 1]
  *     factions: [{name, hero, portrait}, {name, hero, portrait}],
  *     units: [[6 defs], [6 defs]],
- *     onStart: function (armies) {},   // [[n x6], [n x6]]
+ *     onStart: function (armies, plans) {},   // [[n x6], [n x6]]
  *     onCancel: function () {}
  *   });
  *   close();   // optional, idempotent, empties host
@@ -904,6 +904,8 @@
     if (!c) return 'Unknown commander.';
     if (c.unavailable) return c.unavailable;
     if (w.hired[i]) return 'Already hired on this visit.';
+    if (w.g && w.g.visitor) return 'Move the commander out of town first.';
+    if (wHiredCount(w)) return 'Only one commander can arrive in town. Undo the pending hire to choose another.';
     var left = wLeft(w);
     return left < c.cost ? 'Not enough gold. Needs ' + fmt(c.cost - left) + ' more.' : '';
   }
@@ -1108,7 +1110,7 @@
       var c = list[i], hired = !!w.hired[i], why = hired ? '' : wCmdBlock(w, i);
       var off = !!c.unavailable, status, action;
       if (hired) {
-        status = '<p class="bt-cmd-status">Hired. Joins the map when you return.</p>';
+        status = '<p class="bt-cmd-status">Hired. Arrives in town when you return to the map.</p>';
         action = btn('cundo', 'Undo hire <span class="bt-cost">+' + coin(c.cost) + '</span>',
           { slot: i, fid: 'cmd-' + i, cls: 'bt-btn bt-btn-ghost bt-wide', aria: 'Undo hiring ' + c.name + ' and get ' + fmt(c.cost) + ' gold back' });
       } else {
@@ -1142,7 +1144,7 @@
       '<div class="bt-hall-head">' +
         '<div><p class="bt-eyebrow">Command hall</p>' +
           '<h2 id="bt-hall-title">Hire commanders</h2>' +
-          '<p class="bt-advice">Each commander marches under your banner with their own army and moves on their own. ' +
+          '<p class="bt-advice">New commanders arrive in town with their own troops. Move them out before hiring another here. ' +
           'Hiring shares your gold but does not use today’s building work.</p></div>' +
         btn('hall-back', '<span aria-hidden="true">&larr;</span> Back to troop buildings', { fid: 'hall-back', cls: 'bt-btn bt-btn-ghost bt-hall-back' }) +
       '</div>' +
@@ -1387,14 +1389,14 @@
     return '<div class="bt-section bt-swap">' +
       '<div class="bt-section-head"><h3>Garrison exchange</h3><span>' + esc(c.name) + '</span></div>' +
       '<div class="bt-swap-sides">' +
-        '<div class="bt-swap-side">' + face(vis.name, vis.portrait, 'bt-swap-face') +
-          '<span class="bt-swap-label">' + esc(vis.name) + '</span><strong>' + h + '</strong></div>' +
-        '<span class="bt-swap-arrows" aria-hidden="true">&#8644;</span>' +
         '<div class="bt-swap-side is-garrison"><span class="bt-swap-face"><img src="' + esc(TOWN_ICON[cul]) + '" alt=""></span>' +
           '<span class="bt-swap-label">Garrison</span><strong>' + gn + '</strong></div>' +
+        '<span class="bt-swap-arrows" aria-hidden="true">&#8644;</span>' +
+        '<div class="bt-swap-side">' + face(vis.name, vis.portrait, 'bt-swap-face') +
+          '<span class="bt-swap-label">' + esc(vis.name) + '</span><strong>' + h + '</strong></div>' +
       '</div>' +
-      '<div class="bt-swap-row"><span class="bt-swap-dir">To garrison <span aria-hidden="true">&rarr;</span></span>' + moves(1, toG) + '</div>' +
-      '<div class="bt-swap-row"><span class="bt-swap-dir"><span aria-hidden="true">&larr;</span> To ' + esc(vis.name) + '</span>' + moves(-1, toH) + '</div>' +
+      '<div class="bt-swap-row"><span class="bt-swap-dir"><span aria-hidden="true">&larr;</span> To garrison</span>' + moves(1, toG) + '</div>' +
+      '<div class="bt-swap-row"><span class="bt-swap-dir">To ' + esc(vis.name) + ' <span aria-hidden="true">&rarr;</span></span>' + moves(-1, toH) + '</div>' +
       '<label class="bt-split"><span>Garrison keeps</span>' +
         '<input id="bt-split" data-fid="split" data-slot="' + i + '" type="number" inputmode="numeric" min="' + (gn - toH) +
         '" max="' + (gn + toG) + '" step="1" value="' + gn + '"' + (toG || toH ? '' : ' disabled') + '></label>' +
@@ -1417,30 +1419,30 @@
         '<div class="bt-frow-head">' +
           '<span class="bt-chip has-troops is-foreign" aria-hidden="true"><span class="bt-chip-art"><img src="' + esc(unitArt(c)) + '" alt=""></span></span>' +
           '<span class="bt-frow-name">' + esc(c.name) + '<small>Foreign troops</small></span>' +
-          '<span class="bt-frow-count" title="' + esc(vis.name) + '">' + face(vis.name, vis.portrait, 'bt-swap-face') + '<strong>' + h + '</strong></span>' +
           '<span class="bt-frow-count is-garrison" title="Garrison"><span class="bt-swap-face"><img src="' + esc(TOWN_ICON[cul]) + '" alt=""></span><strong>' + gn + '</strong></span>' +
+          '<span class="bt-frow-count" title="' + esc(vis.name) + '">' + face(vis.name, vis.portrait, 'bt-swap-face') + '<strong>' + h + '</strong></span>' +
         '</div>' +
         '<div class="bt-frow-moves">' +
-          btn('fmove', '&larr; All', { slot: i, n: -Math.max(1, toH), fid: p + 'h-all', cls: 'bt-btn bt-step', disabled: !toH,
-            aria: 'Move ' + toH + ' ' + c.name + ' to ' + toVis }) +
-          btn('fmove', 'Half', { slot: i, n: -half(toH), fid: p + 'h-half', cls: 'bt-btn bt-step', disabled: toH < 2,
-            aria: 'Move ' + half(toH) + ' ' + c.name + ' to ' + toVis }) +
-          btn('fmove', '1', { slot: i, n: -1, fid: p + 'h-1', cls: 'bt-btn bt-step', disabled: !toH, aria: 'Move 1 ' + c.name + ' to ' + toVis }) +
+          btn('fmove', '&larr; All', { slot: i, n: Math.max(1, toG), fid: p + 'g-all', cls: 'bt-btn bt-step', disabled: !toG,
+            aria: 'Move ' + toG + ' ' + c.name + ' to the garrison' }) +
+          btn('fmove', 'Half', { slot: i, n: half(toG), fid: p + 'g-half', cls: 'bt-btn bt-step', disabled: toG < 2,
+            aria: 'Move ' + half(toG) + ' ' + c.name + ' to the garrison' }) +
+          btn('fmove', '1', { slot: i, n: 1, fid: p + 'g-1', cls: 'bt-btn bt-step', disabled: !toG, aria: 'Move 1 ' + c.name + ' to the garrison' }) +
           '<label class="bt-fsplit"><span class="bt-sr">' + esc(c.name) + ' the garrison keeps</span>' +
             '<input id="bt-fsplit-' + i + '" data-fid="fsplit-' + i + '" data-slot="' + i + '" type="number" inputmode="numeric" min="' + (gn - toH) +
             '" max="' + (gn + toG) + '" step="1" value="' + gn + '"' + (toG || toH ? '' : ' disabled') + '></label>' +
-          btn('fmove', '1', { slot: i, n: 1, fid: p + 'g-1', cls: 'bt-btn bt-step', disabled: !toG, aria: 'Move 1 ' + c.name + ' to the garrison' }) +
-          btn('fmove', 'Half', { slot: i, n: half(toG), fid: p + 'g-half', cls: 'bt-btn bt-step', disabled: toG < 2,
-            aria: 'Move ' + half(toG) + ' ' + c.name + ' to the garrison' }) +
-          btn('fmove', 'All &rarr;', { slot: i, n: Math.max(1, toG), fid: p + 'g-all', cls: 'bt-btn bt-step', disabled: !toG,
-            aria: 'Move ' + toG + ' ' + c.name + ' to the garrison' }) +
+          btn('fmove', '1', { slot: i, n: -1, fid: p + 'h-1', cls: 'bt-btn bt-step', disabled: !toH, aria: 'Move 1 ' + c.name + ' to ' + toVis }) +
+          btn('fmove', 'Half', { slot: i, n: -half(toH), fid: p + 'h-half', cls: 'bt-btn bt-step', disabled: toH < 2,
+            aria: 'Move ' + half(toH) + ' ' + c.name + ' to ' + toVis }) +
+          btn('fmove', 'All &rarr;', { slot: i, n: -Math.max(1, toH), fid: p + 'h-all', cls: 'bt-btn bt-step', disabled: !toH,
+            aria: 'Move ' + toH + ' ' + c.name + ' to ' + toVis }) +
         '</div>' +
         (note ? '<p class="bt-hint">' + esc(note) + '</p>' : '') +
       '</li>';
     }
     return '<div class="bt-section bt-swap bt-fswap">' +
       '<div class="bt-section-head"><h3>Foreign troops</h3><span>Moved only, never recruited here</span></div>' +
-      '<p class="bt-fswap-dirs" aria-hidden="true"><span>&larr; To ' + esc(vis.name) + '</span><span>Garrison keeps</span><span>To garrison &rarr;</span></p>' +
+      '<p class="bt-fswap-dirs" aria-hidden="true"><span>&larr; To garrison</span><span>Garrison keeps</span><span>To ' + esc(vis.name) + ' &rarr;</span></p>' +
       '<ul class="bt-frows">' + rows + '</ul>' +
     '</div>';
   }
@@ -1689,8 +1691,9 @@
 
     function finish(armies) {
       var cb = options.onStart;
+      var plans = armies.map(function (army,i) { return army ? cloneState(states[i]) : null; });
       cleanup();
-      if (typeof cb === 'function') cb(armies);
+      if (typeof cb === 'function') cb(armies, plans);
     }
     function cancelAll() {
       var cb = options.onCancel;
@@ -1778,6 +1781,7 @@
         case 'modal-battle':
           var ai = modal.ai, armies = [null, null];
           armies[human] = states[human].troops.slice();
+          states[1 - human] = ai;
           armies[1 - human] = ai.troops.slice();
           return finish(armies);
       }

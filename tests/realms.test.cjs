@@ -94,7 +94,13 @@ test('the visitor, not a different selected commander, exchanges with the garris
   const w=W.create({realm:'eightrealms',first:7});
   const a=W.active(w);
   travel(w,W.home(w));const id=W.offers(w)[0].id;
-  applyTown(w,W.visit(w).plan,[2,0,0,0,0,0],[id]);
+  assert.ok(applyTown(w,W.visit(w).plan,[2,0,0,0,0,0]));
+  assert.ok(travel(w,W.board(w).neighbors[W.home(w)].find(n=>!W.siteAt(w,n))));
+  assert.ok(applyTown(w,W.visit(w).plan,[2,0,0,0,0,0],[id]));
+  const gate=W.home(w);
+  assert.ok(W.act(w,{type:'select',id}));
+  assert.ok(travel(w,W.board(w).neighbors[gate].find(n=>!W.heroAt(w,n)&&!W.siteAt(w,n))));
+  W.act(w,{type:'select',id:a.id});assert.ok(travel(w,gate));
   W.act(w,{type:'select',id});const b=W.active(w),army=b.troops.slice();
   assert.equal(W.garrison(w).visitor.id,a.id);
   const total=W.visit(w).plan;assert.ok(applyTown(w,total,empty()));

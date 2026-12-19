@@ -349,7 +349,7 @@ test('commander hires share gold with buildings and recruits', () => {
   assert.match(m.stage(), /class="bt-stat-value"><span class="bt-coin" aria-hidden="true"><\/span>700</);
   // Corvin costs 1500 and only 700 is left.
   assert.ok(/<button[^>]*data-act="chire"[^>]*data-slot="1"[^>]*disabled/.test(m.stage()));
-  assert.match(m.stage(), /Not enough gold. Needs 800 more/);
+  assert.match(m.stage(), /Only one commander can arrive/);
   m.act('chire', 1);
   // Troop buildings now see the smaller purse, and the elite dwelling costs 800.
   m.act('hall-back');
@@ -393,11 +393,11 @@ test('commander hires ignore the daily building action', () => {
   m.act('chire', 0);
   m.act('chire', 1);
   assert.match(m.stage(), />Used</);
-  assert.match(m.stage(), /2 hires pending/);
+  assert.match(m.stage(), /1 hire pending/);
   m.act('wcommit');
-  assert.deepEqual(commits[0][1], [7, 9]);
+  assert.deepEqual(commits[0][1], [7]);
   assert.ok(Array.isArray(commits[0][1]));
-  // A build plus both commanders in one visit is fine with enough gold.
+  // A build plus one commander in one visit is fine with enough gold.
   const both = [];
   const v2 = visit({ gold: 5000 });
   const m2 = mount({ visit: v2, commanders: CMDS(), onCommit: (p, ids) => both.push([p, ids]) });
@@ -405,7 +405,7 @@ test('commander hires ignore the daily building action', () => {
   m2.act('chire', 1);
   m2.act('chire', 0);
   m2.act('wcommit');
-  assert.deepEqual(both[0][1], [7, 9], 'ids follow hall order');
+  assert.deepEqual(both[0][1], [9], 'second hire is blocked');
   assert.equal(E.visitCost(v2, both[0][0], CAT), CAT[1].build);
 });
 
@@ -431,8 +431,9 @@ test('commander undo, undo all and cancel return the gold', () => {
   m.act('hall');
   m.act('chire', 0);
   m.act('chire', 1);
-  assert.match(m.stage(), /Hiring Maren and Corvin for 2,500 gold/);
+  assert.match(m.stage(), /Hiring Maren for 1,000 gold/);
   m.act('cundo', 0);
+  m.act('chire', 1);
   assert.match(m.stage(), /Hiring Corvin for 1,500 gold/);
   assert.match(m.stage(), /data-act="chire"[^>]*data-slot="0"/);
   m.act('wundo');

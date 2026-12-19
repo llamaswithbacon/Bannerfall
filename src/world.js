@@ -6,6 +6,7 @@
   const R=root.BannerRules||require('./engine.js');
   if(!root.BannerTown && typeof require==='function') require('./town.js');
   const E=root.BannerTown.economy;
+  const Match=root.BannerMatch||require('./match.js');
   const catalogs=D.units.map(a=>E.makeCatalog(a));
   const COLS=25,ROWS=16,MOVES=5,BASE_GOLD=500,MINE_GOLD=250;
   const tile=(x,y)=>y*COLS+x, col=t=>t%COLS, row=t=>Math.floor(t/COLS);
@@ -313,7 +314,7 @@
     for(const side of seats(map.players)){
       const id=officerId(side,0);
       const troops=D.units[faction(side,{config})].map((d,i)=>i<3?Math.ceil(d.count/2):0);
-      players.push({selected:id,gold:2400,enlisted:[id],retreated:[],defeated:false});
+      players.push({stats:Match.counters(),selected:id,gold:2400,enlisted:[id],retreated:[],defeated:false});
       heroes.push({...hire(id,map.starts[side],troops),culture:faction(side,{config})});
     }
     const w={version:2,domains:1,config,day:1,side:config.first,actions:0,heroes,players,
@@ -339,12 +340,10 @@
     return {slots:E.GARRISON_SLOTS,troops:native(t.garrison),foreign:foreign(t.garrison,!!w.config.factions),
       visitor:h?{id:h.id,name:leader(h).name,portrait:leader(h).portrait,troops:native(army),foreign:foreign(army,!!w.config.factions)}:null};
   }
+  // Hiring always uses the town tile, including returning commanders.
   function rallyPoints(w,side=w.side,pos) {
-    const map=board(w),gate=town(w,side,pos)?.pos;
-    if(gate==null)return [];
-    const dx=t=>t%map.cols-gate%map.cols;
-    const priority=t=>Math.abs(dx(t))*4+Math.floor(t/map.cols)+(faction(side)?-1:1)*dx(t)*.3;
-    return map.neighbors[gate].filter(t=>!heroAt(w,t)&&!siteAt(w,t)).sort((a,b)=>priority(b)-priority(a));
+    const t=town(w,side,pos);
+    return t&&!heroAt(w,t.pos)?[t.pos]:[];
   }
   function retinue(c,t,side,w){
     const f=faction(t.house,w);
@@ -359,7 +358,7 @@
     const t=town(w,side,pos);
     if(!t)return [];
     const p=w.players[side],waiting=p.retreated,points=rallyPoints(w,side,t.pos);
-    const unavailable=points.length?'':'Clear the town entrance';
+    const unavailable=points.length?'':'Move the commander out of town first';
     const result=waiting.map(r=>{
       const c=commander(r.id,w);
       return {id:c.id,name:c.name,title:'Returning · '+c.title,portrait:c.portrait,cost:c.cost,
@@ -459,7 +458,8 @@
       const growth=(w.day-1)%7===0;
       for(const [side,p] of w.players.entries()) {
         if(p.defeated)continue;
-        p.gold=Math.min(MAX_GOLD,p.gold+income(w,side));
+        p.stats.days++;
+        earn(p,income(w,side));
       }
       for(const t of w.sites){
         if(t.kind!=='town'||t.spent)continue;
@@ -478,15 +478,19 @@
     else events.push({type:'turn',side:w.side});
     return events;
   }
+  function earn(p,amount){
+    const credit=Math.max(0,Math.min(amount,MAX_GOLD-p.gold));
+    p.gold+=credit;p.stats.earned+=credit;
+  }
   function dealWithSite(w,h,site,events) {
     const {kind,pos}=site;
     const side=h.side;
     if(kind==='chest'){
-      site.spent=true;w.players[side].gold+=550;
+      site.spent=true;earn(w.players[side],550);
       events.push({type:'treasure',pos,amount:550});
       note(w,side,'Found a chest with 550 gold.');
     } else if(kind==='mine' && site.owner!==side){
-      site.owner=side;
+      site.owner=side;w.players[side].stats.mines++;
       events.push({type:'mine',pos,amount:MINE_GOLD});
       note(w,side,'Claimed a mine worth '+MINE_GOLD+' gold per day.');
     } else if(kind==='mill' && site.visited[side]!==week(w)){
@@ -497,7 +501,7 @@
     } else if(kind==='town'){
       const previous=site.owner;
       if(previous!==side){
-        site.owner=side;
+        site.owner=side;w.players[side].stats.captures++;
         events.push({type:'capture',pos,previous,side});
         note(w,side,leader(h).name+' claimed '+site.name+(previous===null?'.':' from '+banner(previous,w).name+'.'));
         checkDefeat(w,previous,'conquest',events);
@@ -555,6 +559,8 @@
       const n=cmd.plan.troops[i]-before.plan.troops[i];
       recruited+=n;t.stock[i]-=n;
     }
+    if(built)p.stats[cmd.plan.built.some((v,i)=>v&&!t.built[i])?'buildings':'upgrades']++;
+    p.stats.units+=recruited;p.stats.commanders+=hires.length;p.stats.spent+=cost;
     t.builtToday ||= built;
     p.gold-=cost;t.garrison=stationed;
     if(h){h.shopDay=w.day;h.shopTown=t.pos;h.troops=troops;}
@@ -707,6 +713,7 @@
   function settle(w,s) {
     const enc=w.encounter;
     if(!enc||enc.resolved||!s||s.winner===null)return false;
+    Match.settle(w,s);
     enc.resolved=true;
     const site=siteAt(w,enc.pos);
     if(enc.kind==='monster'){
@@ -744,7 +751,7 @@
       h.pos=enc.pos;
       if(enc.kind==='shrine'){
         site.spent=true;
-        h.relics++;w.players[h.side].gold+=800;h.mana=capacity(h);
+        h.relics++;earn(w.players[h.side],800);h.mana=capacity(h);
         note(w,h.side,leader(h).name+' won a shrine relic and 800 gold. Maximum mana increased by 4.');
       }else if(site)dealWithSite(w,h,site,[]);
     }
@@ -799,6 +806,7 @@
   // treasuries and buildings only once and keep ongoing battles in place.
   function upgrade(w){
     if(w?.version!==2||!w.config||!Array.isArray(w.players)||!Array.isArray(w.sites))return;
+    for(const p of w.players)if(p&&!p.stats){p.stats=Match.counters();w.partialStats=true;}
     if(w.config.realm===undefined&&w.players.length===2){
       w.config.realm='vale';
       w.config.humans=w.config.mode==='solo'?[w.config.human]:[0,1];
@@ -865,6 +873,7 @@
       for(const side of all){
         const p=w.players[side],h=active(w,side);
         if(!Array.isArray(p?.enlisted)||!Array.isArray(p.retreated)||!Number.isInteger(p.gold)||p.gold<0)return false;
+        if(!Object.keys(Match.counters()).every(k=>Number.isSafeInteger(p.stats[k])&&p.stats[k]>=0)||p.stats.days<1)return false;
         for(const r of p.retreated)if(!validOfficer(r,side))return false;
         const eliminated=!h&&!towns(w,side).length;
         if(p.defeated!==eliminated||eliminated&&p.retreated.length)return false;

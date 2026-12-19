@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 // Territorial rules: towns are sites with their own economy, owners change
 // on entry, and a banner falls only without towns and field commanders.
 const test=require('node:test'),assert=require('node:assert/strict');
@@ -115,6 +115,8 @@ test('riding into an unguarded free city claims it at once with its heritage, st
   assert.equal(W.income(w,0),gold+W.BASE_GOLD);
   assert.equal(W.town(w,0,t.pos),t);assert.equal(W.town(w,0),t);
   // The local officers serve the new owner and keep the city's tradition.
+  assert.ok(W.offers(w,0,t.pos).every(o=>o.unavailable));
+  beside(w,h,t.pos);
   const offers=W.offers(w,0,t.pos);
   assert.deepEqual(offers.map(o=>o.id),[24+2*n,25+2*n]);
   assert.ok(offers.every(o=>!o.unavailable));
@@ -131,6 +133,7 @@ test('riding into an unguarded free city claims it at once with its heritage, st
   assert.ok(order(w,t.pos,plan,{garrison:[1,0,0,0,0,0]}));
   assert.equal(t.stock[0],kept.stock[0]-1);
   assert.equal(w.players[0].gold,purse-W.catalogs[W.faction(t.house)][0].price);
+  assert.ok(W.act(w,{type:'select',id:local.id}));
   const keep=W.board(w).homes[0];assert.equal(W.home(w,0),t.pos);
   assert.deepEqual(W.town(w,0,keep).stock,W.create({realm:'crossroads'}).sites.find(v=>v.pos===keep).stock);
   assert.ok(W.validSave(JSON.parse(JSON.stringify(w))));
@@ -152,10 +155,11 @@ test('captures and recaptures keep upgrades and stock, and only the current owne
   const lord=W.active(w,0);
   assert.ok(travel(w,gate));
   const plan=W.visit(w).plan;plan.built[3]=true;plan.troops[3]+=2;
-  assert.ok(order(w,gate,plan,{hires:[2]}));
+  assert.ok(order(w,gate,plan));
   const stock=keep.stock.slice(),built=keep.built.slice();
   assert.equal(keep.builtToday,true);
   lord.pos=W.board(w).starts[0]+W.board(w).cols*3;assert.ok(W.board(w).passable.has(lord.pos));
+  assert.ok(order(w,gate,W.visit(w,0,gate).plan,{hires:[2]}));
   const scout=W.byId(w,2);scout.pos=W.board(w).starts[0];
   // Seat 1 rides in unopposed and owns the keep immediately.
   turn(w,1);
@@ -173,10 +177,12 @@ test('captures and recaptures keep upgrades and stock, and only the current owne
   // The court of house 0 offers what it still can.
   const offers=W.offers(w,1,gate);
   assert.equal(offers.find(o=>o.id===2).unavailable,'Serving another banner');
-  assert.equal(offers.find(o=>o.id===4).unavailable,'');
+  assert.match(offers.find(o=>o.id===4).unavailable,/out of town/);
   const buy=W.visit(w,1,gate).plan;buy.troops[0]++;
   const purse=w.players[1].gold;
-  assert.ok(order(w,gate,buy,{hires:[4]}));
+  assert.ok(order(w,gate,buy));
+  beside(w,raider,gate);
+  assert.ok(order(w,gate,W.visit(w,1,gate).plan,{hires:[4]}));
   assert.equal(keep.stock[0],stock[0]-1);
   assert.equal(raider.troops[6],1);assert.equal(raider.troops.length,12);
   const hired=W.byId(w,4);
@@ -222,7 +228,7 @@ test('a captured town keeps its own weekly growth for the new owner, and income 
   assert.equal(hall.owner,0);
 });
 
-test('a remote town hires officers at its own gate and stations recruits there with the shared purse',()=>{
+test('a remote town hires officers inside its walls and stations recruits there with the shared purse',()=>{
   const w=W.create({realm:'cinders',first:0}),t=freeTowns(w).find(v=>!v.guard);
   const n=freeTowns(w).indexOf(t),h=W.active(w);
   beside(w,h,t.pos);travel(w,t.pos);
@@ -234,7 +240,7 @@ test('a remote town hires officers at its own gate and stations recruits there w
   const points=W.rallyPoints(w,0,t.pos);
   assert.ok(order(w,t.pos,plan,{garrison:plan.troops,hires:[25+2*n]}));
   const officer=W.byId(w,25+2*n);
-  assert.equal(officer.pos,points[0]);assert.ok(W.board(w).neighbors[t.pos].includes(officer.pos));
+  assert.equal(officer.pos,points[0]);assert.equal(W.visitor(w,0,t.pos),officer);assert.equal(officer.pos,t.pos);
   assert.deepEqual(t.garrison.slice(0,6),[0,2,0,0,0,0]);
   const spent=2*W.catalogs[W.faction(t.house)][1].price+W.commanders[25+2*n].cost;
   assert.equal(w.players[0].gold,gold-spent);

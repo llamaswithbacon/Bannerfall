@@ -179,6 +179,8 @@ test('trading one, some and all both ways never loses or invents creatures', () 
   const s = setup({ garrison: [6, 0, 0, 0, 0, 0], hero: [4, 0, 0, 2, 0, 0] });
   const m = mount(s);
   const total = sum(s.visit.plan.troops);
+  assert.match(m.stage(), /&larr;<\/span> To garrison/);
+  assert.match(m.stage(), /To Maren <span aria-hidden="true">&rarr;/);
   m.act('gmove', 0, 1);                // one guard to the garrison
   m.act('select', 3);
   m.act('gmove', 3, 1);                // owned cavalier to the garrison
@@ -301,7 +303,7 @@ test('undo build returns its recruits from either side, undo all restores the ga
 
 test('over budget hires clamp to the gold shared with buildings and commanders', () => {
   const price = CAT[0].price;
-  const s = setup({ gold: price * 5 + 900 });
+  const s = setup({ hero:null, gold: price * 5 + 900 });
   const m = mount(Object.assign(s, { commanders: [{ id: 3, name: 'Corvin', cost: 900 }] }));
   m.act('chire', 0);
   m.act('whire', 0, 50);
@@ -314,7 +316,7 @@ test('over budget hires clamp to the gold shared with buildings and commanders',
   assert.deepEqual(ids, [3]);
   assert.equal(E.visitCost(s.visit, plan, CAT), price * 5);
   assert.deepEqual(plan.troops, add(s.visit.plan.troops, [5, 0, 0, 0, 0, 0]));
-  assert.deepEqual(gar, s.garrison.troops);
+  assert.deepEqual(gar, plan.troops);
 });
 
 test('command hall still works with no hero present', () => {

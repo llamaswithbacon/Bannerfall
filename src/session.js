@@ -6,6 +6,7 @@
   const D=root.BannerData||require('./data.js');
   const R=root.BannerRules||require('./engine.js');
   const W=root.BannerWorld||require('./world.js');
+  const Match=root.BannerMatch||require('./match.js');
   const economy=root.BannerTown.economy;
   const AI=root.BannerAI||require('./ai.js');
   function secret(){
@@ -73,6 +74,10 @@
     if(match&&Array.isArray(match.config.factions)){
       match.config.factions=sanitizeFactions(match.config.factions,match.guests.length);
     }
+    const restored=match?.world||match?.state;
+    if(restored&&restored.startedAt==null){
+      restored.partialStats=true;Match.clock(restored,now());
+    }
     function startMatch(config) {
       const world=config.world===true;
       const defaults=W.configure({...config,realm:world?config.realm:'vale',mode:'online'});
@@ -103,9 +108,12 @@
       const options={...m.config,armies:m.config.town?m.sealed:undefined,seed:parseInt(secret().slice(0,8),16)||1};
       m.world=m.config.world?W.create(options):null;
       m.state=m.world?null:R.create(options);
+      if(m.state&&m.config.town&&m.muster)m.state.muster=m.muster.slice();
+      Match.clock(m.world||m.state,now());
       m.phase=m.world?'world':'battle';
     }
     function bump(events=[]) {
+      if(match.phase==='finished')Match.clock(match.world||match.state,now());
       match.events=events;
       match.rev++;
     }
@@ -281,6 +289,9 @@
         if(m.phase!=='recruiting'||m.sealed[side]) reject('This army was already submitted.',409);
         const faction=m.config.factions?.[side]??(side%2);
         if(!legalArmy(faction,req.army)) reject('These troops exceed your building or gold limits.');
+        const purchases=Match.muster(faction,req.army,req.plan);
+        if(req.plan!==undefined&&!purchases)reject('Invalid town purchases.');
+        m.muster??=[null,null];m.muster[side]=purchases;
         m.sealed[side]=req.army.slice();
         if(m.sealed.every(Boolean)) startBattle();
         bump();
@@ -312,7 +323,10 @@
           }
         }
         if(m.world){
-          if(m.world.encounter&&m.guests.length===2)m.world.encounter.resolved=true;
+          if(m.world.encounter&&m.guests.length===2){
+            Match.settle(m.world,m.state);
+            m.world.encounter.resolved=true;
+          }
           if(m.world.winner===null&&!m.world.players[side].defeated)W.concede(m.world,side);
         }
         m.phase=m.world&&m.world.winner===null?'world':'finished';bump();
