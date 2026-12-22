@@ -313,7 +313,7 @@
         if(m.world&&m.world.players[side].defeated)reject('This banner has already fallen.',409);
         if(m.state){
           const flank=[0,1].find(i=>W.battleSeat(m.state,i)===side);
-          if(flank===undefined||m.state.neutral===flank&&m.guests.length>2)reject('Wait for this battle to finish.',409);
+          if(flank===undefined||m.state.neutral===flank)reject('Wait for this battle to finish.',409);
           m.state.winner=1-flank;m.state.reason='concede';m.state.queue=[];m.state.steps=0;
           m.state.actions++;
           if(m.world&&m.guests.length>2){

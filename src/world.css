@@ -321,3 +321,5 @@
 #fog{position:absolute;filter:blur(calc(var(--item)*.14))}
 #points .remembered{filter:grayscale(.92);opacity:.62}
 #panel.handoff::backdrop{background:#070d17}
+#party-switch .trade-army{position:sticky;left:0;z-index:2;align-self:center;flex:none;min-height:40px;padding:0 10px;background:linear-gradient(#393124,#101522);color:#ffdf94;font:bold 14px Georgia,serif;border:1px solid #c49b51;border-radius:6px;box-shadow:0 2px 6px #000b;cursor:pointer}
+#party-switch .trade-army:hover{color:white;border-color:#ffdf94}

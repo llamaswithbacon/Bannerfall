@@ -61,6 +61,24 @@
         ${note?`<p class="note">${note}</p>`:''}
         <div class="actions">${selection('details',id,'Commander')}${btn('close','Back to map','primary')}</div>`,{small:true});
     }
+    function trade(){
+      const w=world(),a=W.active(w);
+      if(!allowed()||!a)return;
+      const others=W.party(w).filter(h=>h!==a);
+      if(others.length===1&&W.nextTo(a,others[0],w))return exchange(others[0].id);
+      const paths=W.routes(w,a);
+      const rows=others.map(h=>{
+        const name=W.leader(h).name;
+        if(W.nextTo(a,h,w))return selection('exchange',h.id,'Trade with '+name,'primary');
+        const path=paths.get(h.pos);
+        const steps=path?Math.min(a.moves,path.length-1):0;
+        if(!steps)return `<button class="btn" disabled>${name} · ${a.moves?'Route blocked':'No moves left'}</button>`;
+        return selection('meet',path[steps-1],(steps===path.length-1?'Ride to ':'Ride toward ')+name+' · '+steps+' step'+(steps===1?'':'s'));
+      });
+      show('trade','Army management','Trade troops',`
+        <p class="intro">${W.leader(a).name} can trade with any of your commanders on an adjacent tile. Riding costs movement. Once beside them, tap Trade again.</p>
+        <div class="actions" style="flex-direction:column">${rows.join('')}${btn('close','Cancel')}</div>`);
+    }
     function exchange(id) {
       const w=world(),a=W.active(w),b=W.byId(w,id);
       if(!allowed()||!a||!b||a.side!==b.side||a===b||!W.nextTo(a,b,w))return;
@@ -176,9 +194,10 @@
       if(d.details!==undefined) details(Number(d.details));
       if(d.roster!==undefined) roster(Number(d.roster),Number(d.slot));
       if(d.select!==undefined && allowed()){close(false);commit({type:'select',id:Number(d.select)});}
+      if(d.meet!==undefined&&allowed()){close(false);commit({type:'travel',to:Number(d.meet)});}
       if(d.exchange!==undefined) exchange(Number(d.exchange));
     });
-    return {details,roster,encounter,exchange};
+    return {details,roster,encounter,exchange,trade};
   }
   root.BannerJourney={create};
 })(globalThis);

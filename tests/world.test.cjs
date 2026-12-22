@@ -273,3 +273,42 @@ test('computer skirmishes finish legally after serialization on every field and 
     assert.ok(w.day<=42);
   }
 });
+test('each town post refills repeatedly and replacements can trade after a reload',()=>{
+  for(const f of D.playable){
+    const w=W.create({first:0,factions:[f,1]});
+    w.players[0].gold=10000;
+    const gate=homes[0],ids=new Set(),names=new Set();
+    for(const slot of [0,1,0,1,0]){
+      const before=W.offers(w);
+      const chosen=before[slot];
+      assert.equal(before.length,2);
+      assert.ok(!ids.has(chosen.id)&&!names.has(chosen.name));
+      ids.add(chosen.id);names.add(chosen.name);
+      assert.ok(shop(w,[chosen.id]));
+      const after=W.offers(w);
+      assert.equal(after.length,2);
+      assert.equal(after[1-slot].id,before[1-slot].id);
+      assert.equal(after[slot].cost,chosen.cost);
+      assert.ok(!ids.has(after[slot].id));
+      assert.ok(after.every(o=>o.unavailable));
+      checkNoChange(w,{type:'town',hires:[after[slot].id],plan:W.visit(w).plan});
+      assert.ok(act(w,{type:'select',id:chosen.id}));
+      assert.equal(W.leader(active(w)).name,chosen.name);
+      assert.equal(active(w).pos,gate);
+      const dest=W.board(w).neighbors[gate].find(t=>!W.heroAt(w,t));
+      assert.ok(travel(w,dest));
+      checkNoChange(w,{type:'town',hires:[chosen.id],plan:W.visit(w).plan});
+    }
+    const saved=JSON.parse(JSON.stringify(w));
+    assert.ok(W.validSave(saved));
+    assert.deepEqual(W.offers(saved),W.offers(w));
+    assert.equal(party(saved).length,6);
+    const a=active(saved),b=party(saved).find(h=>W.nextTo(a,h,saved));
+    assert.ok(b);
+    const troops=a.troops.slice(),old=b.troops[0];
+    troops[0]--;
+    assert.ok(act(saved,{type:'exchange',id:b.id,troops}));
+    assert.equal(b.troops[0],old+1);
+    assert.ok(W.validSave(saved));
+  }
+});

@@ -228,14 +228,28 @@
     const f=faction(side),id=56+side;
     commanders.push({...commanders[officerId(side,1)],id,side,kind:3,cost:1000,
       name:'Watch captain',title:'Town militia',speed:MOVES,portrait:'assets/units/'+D.units[f][0].key+'.webp',
-      troops:[6,0,0,0,0,0],description:'Leads a new army when the hall has no other officers.'});
+      troops:[6,0,0,0,0,0],description:'Leads a new army when the original officers have left.'});
   }
   const courts={
     3:[['Archdruid Aveline','aveline'],['Rowan','rowan'],['Floria','floria']],
     4:[['Baron Morcant','morcant'],['Estelle','estelle'],['Fenwick','fenwick']]
   };
+  // Each of the two posts in a town has an independent succession.
+  // Keeping the original ID in the low six bits makes replacements
+  // reproducible across clients, captures and reloads without a saved deck.
+  const successors=['Liora','Tavin','Meriel','Orin','Vella','Bram','Edda','Kellan','Iona','Dain','Nessa','Cairn'];
+  function officer(id){
+    if(!Number.isSafeInteger(id)||id<0)return null;
+    if(id<64)return commanders[id];
+    const post=id%64,base=commanders[post],n=Math.floor(id/64)-1;
+    if(!base||![1,2].includes(base.kind))return null;
+    const first=successors[(post+n)%successors.length];
+    const line=Math.floor(n/successors.length)+1;
+    const name=first+' '+base.name.split(' ').at(-1)+(line>1?' '+line:'');
+    return {...base,id,side:null,name,portrait:'assets/portraits/officer-'+(6+(post+17*n)%50)+'.webp'};
+  }
   function commander(id,w,culture){
-    const c=commanders[id];
+    const c=officer(id);
     if(!c)return null;
     const f=culture??(c.side===null?null:faction(c.side,w));
     if(f==null)return c;
@@ -263,8 +277,8 @@
     w.history.push({day:w.day,side,text});
     if(w.history.length>100) w.history.shift();
   }
-  function hire(id,pos,troops,side=commanders[id].side,court=side) {
-    const info=commanders[id];
+  function hire(id,pos,troops,side=officer(id).side,court=side) {
+    const info=officer(id);
     return {id,side,court,pos,troops:troops.slice(),moves:info.speed,
       mana:info.mana,relics:0,shopDay:0,shopTown:null,resting:false};
   }
@@ -365,20 +379,18 @@
         description:`${r.mana} mana · ${r.relics} relic${r.relics===1?'':'s'} kept`,
         retinue:describeArmy(r.troops,side,w),unavailable};
     });
-    function entry(id,reason){
+    function entry(id){
       const c=commander(id,w);
       return {id,name:c.name,title:c.title,portrait:c.portrait,description:c.description,
-        retinue:describeArmy(retinue(c,t,side,w),side,w),cost:c.cost,unavailable:reason||unavailable};
+        retinue:describeArmy(retinue(c,t,side,w),side,w),cost:c.cost,unavailable};
     }
-    for(const id of t.officers){
-      if(waiting.some(r=>r.id===id))continue;
-      const field=byId(w,id);
-      const onLeave=w.players.some(other=>other.retreated.some(r=>r.id===id));
-      const reason=field||onLeave?(field?.side===side?'Already in the field':'Serving another banner'):
-        w.players.some(other=>other.enlisted.includes(id))?'Fallen in battle':'';
-      result.push(entry(id,reason));
+    const enlisted=new Set(w.players.flatMap(other=>other.enlisted));
+    for(const post of t.officers){
+      let id=post;
+      while(enlisted.has(id))id+=64;
+      result.push(entry(id));
     }
-    if(!active(w,side)&&!waiting.length&&points.length&&result.every(o=>o.unavailable)){
+    if(!active(w,side)&&!waiting.length&&points.length&&t.officers.every(id=>enlisted.has(id))){
       result.unshift(entry(56+side));
     }
     return result;
@@ -570,8 +582,8 @@
     const events=[{type:'town',pos:t.pos,cost,built,hires:recruited,transferred}];
     for(const [i,id] of hires.entries()){
       const saved=p.retreated.find(r=>r.id===id);
-      const hero=hire(id,points[i],saved?.troops||retinue(commanders[id],t,side,w),side,saved?.court??t.house);
-      hero.culture=faction(commanders[id].side??hero.court,w);
+      const hero=hire(id,points[i],saved?.troops||retinue(officer(id),t,side,w),side,saved?.court??t.house);
+      hero.culture=faction(officer(id).side??hero.court,w);
       if(saved){
         hero.mana=saved.mana;hero.relics=saved.relics;
         p.retreated=p.retreated.filter(r=>r!==saved);
@@ -658,7 +670,6 @@
     const s=R.create({...w.config,world:true,map:neutral?'frost':wild?field:w.config.map,armies,factions,first:attack,seed:w.config.seed+w.actions});
     if(enc.fortified)s.townHouse=siteAt(w,enc.pos).house;
     s.seats=sides.slice();
-    if(neutral&&w.players.length===2&&w.config.mode!=='solo')s.seats[foe]=foe;
     s.mana=heroes.map(h=>h?h.mana:0);
     s.capacity=heroes.map(h=>h?capacity(h):D.maxMana);
     s.commanders=enc.ids.slice();
@@ -668,7 +679,7 @@
     if(enc.kind==='garrison')s.garrison=foe;
     return s;
   }
-  const battleSeat=(s,flank)=>s.seats?s.seats[flank]:s.neutral===flank?null:flank;
+  const battleSeat=(s,flank)=>s.neutral===flank?null:s.seats?s.seats[flank]:flank;
   function remaining(s,flank) {
     const counts=s.config.armies[flank].map(()=>0);
     for(const u of s.units)if(u.side===flank)counts[u.rank??u.slot]=R.count(u);
@@ -859,8 +870,8 @@
          !dayLimits.includes(w.config.dayLimit)||!Number.isInteger(w.day)||w.day<1||w.day>limit(w)||![null,...all,map.players].includes(w.winner))return false;
       const ids=new Set(),positions=new Set();
       function validOfficer(h,side){
-        if(!valid(side)||!Number.isInteger(h?.id)||!commanders[h.id]||ids.has(h.id)||
-          !w.players[side].enlisted.includes(h.id)||!Number.isInteger(h.court)||!banner(h.court,w)||h.culture!==undefined&&h.culture!==faction(commanders[h.id].side??h.court,w)||
+        if(!valid(side)||!Number.isInteger(h?.id)||!officer(h.id)||ids.has(h.id)||
+          !w.players[side].enlisted.includes(h.id)||!Number.isInteger(h.court)||!banner(h.court,w)||h.culture!==undefined&&h.culture!==faction(officer(h.id).side??h.court,w)||
           !company(h.troops)||!Number.isInteger(h.mana)||!Number.isInteger(h.relics)||
           h.relics<0||h.mana<0||h.mana>capacity(h))return false;
         ids.add(h.id);return true;

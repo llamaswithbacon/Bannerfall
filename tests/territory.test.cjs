@@ -176,7 +176,8 @@ test('captures and recaptures keep upgrades and stock, and only the current owne
   assert.equal(W.siteAt(w,W.home(w,1)).builtToday,true);
   // The court of house 0 offers what it still can.
   const offers=W.offers(w,1,gate);
-  assert.equal(offers.find(o=>o.id===2).unavailable,'Serving another banner');
+  assert.equal(offers.length,2);
+  assert.ok(offers.every(o=>o.id!==2&&o.unavailable));
   assert.match(offers.find(o=>o.id===4).unavailable,/out of town/);
   const buy=W.visit(w,1,gate).plan;buy.troops[0]++;
   const purse=w.players[1].gold;

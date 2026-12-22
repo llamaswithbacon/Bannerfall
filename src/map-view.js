@@ -224,6 +224,7 @@
       trail.insertAdjacentHTML('beforeend',`<rect x="${px(next)-43}" y="${py(next)-43}" width="86" height="86" fill="none" stroke="#fff4bf" stroke-width="5"/>`);
     });
     $('party-switch').addEventListener('click',e=>{
+      if(can&&!handlers.busy()&&e.target.closest('[data-trade]'))return handlers.trade();
       const el=e.target.closest('[data-commander]');
       if(!el || handlers.busy())return;
       const id=Number(el.dataset.commander);
@@ -389,7 +390,7 @@
     const switcher=$('party-switch');
     switcher.hidden=own.length<2;
     switcher.className='side'+mine+(board.players>2?' many':'')+(own.length>3?' crowded':'');
-    switcher.innerHTML=own.map(u=>`<button class="mini-hero" data-commander="${u.id}" aria-pressed="${displayed===u}" title="${W.leader(u).name} · ${distanceText(u.moves)}" aria-label="Select ${W.leader(u).name}, ${distanceText(u.moves)} left">
+    switcher.innerHTML=(can&&own.length>1?'<button class="trade-army" data-trade title="Trade troops between commanders">Trade</button>':'')+own.map(u=>`<button class="mini-hero" data-commander="${u.id}" aria-pressed="${displayed===u}" title="${W.leader(u).name} · ${distanceText(u.moves)}" aria-label="Select ${W.leader(u).name}, ${distanceText(u.moves)} left">
       <img src="${W.leader(u).portrait}" alt=""><span>${u.moves}</span></button>`).join('');
     const pressed=own.length>3&&switcher.querySelector?.('[aria-pressed=true]');
     if(pressed&&switcher.scrollWidth>switcher.clientWidth)

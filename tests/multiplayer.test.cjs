@@ -70,19 +70,22 @@ test('turn ownership, revision checks and town costs are authoritative',()=>{
   assert.throws(()=>play(host,'world',{rev:exchange.rev,command:{type:'rest'}}),status(400));
 });
 
-test('a shrine fight settles once and both browsers return to the same map',()=>{
-  const {play,host,guest,join,sync}=room({world:true});
-  const opened=join();
-  let state=play(host,'world',{rev:opened.rev,command:{type:'travel',to:W.tile(9,8)}});
+for(const human of [0,1])test('computer controls shrine wardens and both browsers return to the same map, host seat '+human,()=>{
+  const {play,host,guest,join,sync}=room({world:true,human,first:0});
+  const rider=human===0?host:guest,observer=human===0?guest:host;
+  const joined=join();
+  const opened=human===1?play(host,'world',{rev:joined.rev,command:{type:'end'}}):joined;
+  let state=play(rider,'world',{rev:opened.rev,command:{type:'travel',to:W.tile(9,8)}});
   assert.equal(state.phase,'battle');
   assert.equal(state.state.neutral,1);
-  assert.throws(()=>play(host,'world',{rev:state.rev,command:{type:'end'}}),status(409));
+  assert.throws(()=>play(rider,'world',{rev:state.rev,command:{type:'end'}}),status(409));
   while(state.phase==='battle'){
     const turn=R.active(state.state).side;
-    const command=turn===0?AI.choose(state.state):{type:'defend'};
-    const other=turn===0?guest:host;
-    assert.throws(()=>play(other,'command',{rev:state.rev,command}),status(403));
-    state=play(turn===0?host:guest,'command',{rev:state.rev,command});
+    assert.equal(W.battleSeat(state.state,1),null);
+    const command=AI.choose(state.state);
+    assert.throws(()=>play(observer,'command',{rev:state.rev,command}),status(403));
+    if(turn===1)assert.throws(()=>play(rider,'command',{rev:state.rev,command}),status(403));
+    state=turn===0?play(rider,'command',{rev:state.rev,command}):play(host,'bot',{rev:state.rev});
     assert.equal(state.rev,sync().rev);
     assert.ok(state.rev<600);
   }

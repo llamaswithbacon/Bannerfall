@@ -199,7 +199,7 @@
   }
 
   function scoreOffer(w, W, E, D, offer, preferSpeed, house) {
-    const cmdr = W.commanders && W.commanders[offer.id];
+    const cmdr = W.commander?.(offer.id,w) ?? W.commanders?.[offer.id];
     const kind = cmdr ? cmdr.kind : 0;
     let retinueMight = 0;
     if (cmdr && Array.isArray(cmdr.troops)) {
@@ -342,7 +342,11 @@
     const maxPower = party.reduce((m, u) => Math.max(m, heroPower(w, W, E, D, u)), 0);
     const hasUnbeatableTown = enemyTowns.some(t => townDefensePower(w, W, E, D, t) > maxPower * 0.95);
     const maxHeroes = effectiveMaxHeroes(prof, myTowns, enemyTowns, gold, hasUnbeatableTown);
-    const availableOffers = (offers || []).filter(o => !o.unavailable && o.cost <= gold);
+    // Prefer the original officers and returning veterans. Avoid feeding
+    // endless fresh patrols into a siege at the expense of reinforcements.
+    const candidates = (offers || []).filter(o => !o.unavailable && o.cost <= gold);
+    const regulars = candidates.filter(o => o.id < 64 || o.title?.startsWith('Returning'));
+    const availableOffers = regulars.length || (!opts.recoveryOnly && gold < 6000) ? regulars : candidates;
     if (points.length > 0 && availableOffers.length > 0) {
       if (opts.recoveryOnly) {
         const sorted = availableOffers.slice().sort((a, b) =>
